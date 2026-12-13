@@ -59,7 +59,15 @@ test('a running manual terminal blocks project changes, new chat and keyboard na
     type Json = Record<string, unknown>;
     const w = window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args?: Json) => Promise<unknown> }; __finishProjectTerminal: () => void };
     const invoke = w.__TAURI_INTERNALS__.invoke.bind(w.__TAURI_INTERNALS__);
-    w.__TAURI_INTERNALS__.invoke = (cmd, args) => cmd === 'stream_tool' ? new Promise(resolve => { w.__finishProjectTerminal = () => resolve({ exit_code: 0, cancelled: false, output_complete: true }); }) : invoke(cmd, args);
+    w.__TAURI_INTERNALS__.invoke = (cmd, args) => {
+      if (cmd !== 'stream_tool') return invoke(cmd, args);
+      return new Promise(resolve => {
+        w.__finishProjectTerminal = () => {
+          (args?.onEvent as { onmessage: (event: Json) => void }).onmessage({ type: 'stream_ended' });
+          resolve({ error: null, result: { exit_code: 0, cancelled: false, output_complete: true } });
+        };
+      });
+    };
   });
   await page.getByRole('button', { name: '终端', exact: true }).click();
   await page.getByRole('textbox', { name: '终端命令', exact: true }).fill('TEST_FIXTURE long-running command');

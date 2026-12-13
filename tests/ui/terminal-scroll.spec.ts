@@ -31,8 +31,15 @@ async function terminalFixture(page: Page) {
       finish(result: Json = {}) {
         if (!pending) throw new Error('No pending terminal stream in test fixture');
         const current = pending; pending = undefined;
-        callbacks.get(current.id)?.({ index: current.index, end: true });
-        current.resolve({ exit_code: 0, cancelled: false, timed_out: false, output_complete: true, stdout: '', stderr: '', stdout_artifact: 'TEST_FIXTURE_STDOUT', stderr_artifact: 'TEST_FIXTURE_STDERR', ...result });
+        const { delayedText, ...payload } = result;
+        current.resolve({ error: null, result: { exit_code: 0, cancelled: false, timed_out: false, output_complete: true, stdout: '', stderr: '', stdout_artifact: 'TEST_FIXTURE_STDOUT', stderr_artifact: 'TEST_FIXTURE_STDERR', ...payload } });
+        setTimeout(() => {
+          if (delayedText) callbacks.get(current.id)?.({
+            index: current.index++, message: { type: 'tool_output', text: delayedText, stream: 'stdout' },
+          });
+          callbacks.get(current.id)?.({ index: current.index++, message: { type: 'stream_ended' } });
+          callbacks.get(current.id)?.({ index: current.index, end: true });
+        }, 10);
       },
     };
     target.__TERMINAL_SCROLL_FIXTURE__ = fixture;
@@ -249,4 +256,31 @@ test('terminal disables autocorrect, reverses smart dashes, shows workspace, and
   await start(page, 'ls', 1);
   await finish(page, { stdout: 'Cargo.toml\nsrc\n' });
   await expect(output).toHaveText('\n$ ls\nCargo.toml\nsrc\n');
+});
+
+test('large terminal history keeps a bounded tail that can be copied and cleared', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const output = await terminalFixture(page);
+  const copy = page.getByRole('button', { name: '复制终端输出' });
+  await expect(copy).toBeDisabled();
+  await start(page, 'large', 1);
+  await emit(page, 'abcdefghij\n'.repeat(96000) + '最后一行🙂');
+  await finish(page);
+  const text = await output.textContent();
+  expect(text?.length).toBeLessThan(1024 * 1024);
+  expect(text).toContain('较早的终端输出已省略');
+  expect(text).toContain('最后一行🙂');
+  await copy.click();
+  await expect(page.getByRole('alert')).toContainText('已复制终端输出');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(text);
+  await page.getByRole('button', { name: '清空终端' }).click();
+  await expect(copy).toBeDisabled();
+});
+
+test('last channel chunk arrives after the command response and before the exit notice', async ({ page }) => {
+  const output = await terminalFixture(page);
+  await start(page, 'delayed', 1);
+  await emit(page, 'first\n');
+  await finish(page, { stdout: 'first\nlast\n', delayedText: 'last\n', exit_code: 2 });
+  await expect(output).toHaveText('\n$ delayed\nfirst\nlast\n[命令退出，退出码：2]\n');
 });

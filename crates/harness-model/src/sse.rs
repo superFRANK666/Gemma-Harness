@@ -8,30 +8,39 @@ pub(crate) struct SseDecoder {
     pending: Vec<u8>,
     data: Vec<u8>,
     started: bool,
+    after_cr: bool,
 }
 
 impl SseDecoder {
     pub fn push(&mut self, bytes: &[u8]) -> Result<Vec<String>> {
         let mut events = Vec::new();
         let mut partial = std::mem::take(&mut self.pending);
-        for fragment in bytes.split_inclusive(|byte| *byte == b'\n') {
-            let Some(end) = fragment.strip_suffix(b"\n") else {
-                partial.extend_from_slice(fragment);
+        for fragment in bytes.split_inclusive(|byte| matches!(byte, b'\r' | b'\n')) {
+            // A CR completes the line immediately. Swallow only its optional LF,
+            // including when the two arrive in different HTTP chunks.
+            if std::mem::take(&mut self.after_cr) && fragment == b"\n" {
+                continue;
+            }
+            let terminated = fragment.ends_with(b"\n") || fragment.ends_with(b"\r");
+            let end = &fragment[..fragment.len() - usize::from(terminated)];
+            if self.data.len() + partial.len() + end.len() > MAX_EVENT_BYTES {
+                bail!("SSE event exceeds 8 MiB");
+            }
+            if !terminated {
+                partial.extend_from_slice(end);
                 break;
-            };
+            }
+            self.after_cr = fragment.ends_with(b"\r");
             let line = if partial.is_empty() {
                 end
             } else {
                 partial.extend_from_slice(end);
                 &partial
             };
-            self.line(line.strip_suffix(b"\r").unwrap_or(line), &mut events)?;
+            self.line(line, &mut events)?;
             partial.clear();
         }
         self.pending = partial;
-        if self.pending.len() + self.data.len() > MAX_EVENT_BYTES {
-            bail!("SSE event exceeds 8 MiB");
-        }
         Ok(events)
     }
 
@@ -67,10 +76,7 @@ impl SseDecoder {
     pub fn finish(&mut self) -> Result<Vec<String>> {
         let mut events = Vec::new();
         if !self.pending.is_empty() {
-            let mut last = std::mem::take(&mut self.pending);
-            if last.last() == Some(&b'\r') {
-                last.pop();
-            }
+            let last = std::mem::take(&mut self.pending);
             self.line(&last, &mut events)?;
         }
         self.line(&[], &mut events)?;
@@ -111,6 +117,25 @@ mod tests {
             decoder.push(b"\xef\xbb\xbfdata: [DONE]\n\n").unwrap(),
             vec!["[DONE]"]
         );
+    }
+
+    #[test]
+    fn mixed_endings_are_independent_of_chunk_boundaries() {
+        let bytes = "data: 你\rdata: 好\r\n\rdata: [DONE]\n\n".as_bytes();
+        for split in 0..=bytes.len() {
+            let mut decoder = SseDecoder::default();
+            let mut events = decoder.push(&bytes[..split]).unwrap();
+            events.extend(decoder.push(&bytes[split..]).unwrap());
+            assert_eq!(events, ["你\n好", "[DONE]"]);
+            assert!(decoder.finish().unwrap().is_empty());
+        }
+    }
+
+    #[test]
+    fn rejects_oversized_complete_line_before_buffering() {
+        let mut bytes = vec![b'x'; MAX_EVENT_BYTES + 1];
+        bytes.push(b'\n');
+        assert!(SseDecoder::default().push(&bytes).is_err());
     }
 
     #[test]

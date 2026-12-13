@@ -232,11 +232,23 @@ impl Harness {
             None => context::input_budget(connection.context_length),
         } / 2;
         if schema_tokens(&active_names) > tool_budget {
-            // A small terminal schema avoids a discovery round for common local
-            // inspections. Permissions were already applied to definitions.
-            active_names.retain(|name| matches!(name.as_str(), "tool_search" | "terminal_run"));
-            if schema_tokens(&active_names) > tool_budget {
-                active_names.retain(|name| name == "tool_search");
+            // Keep common operations that fit instead of deferring the entire
+            // file group when just one schema would exceed the budget.
+            let available = std::mem::take(&mut active_names);
+            active_names.insert("tool_search".to_owned());
+            for name in [
+                "terminal_run",
+                "file_read",
+                "file_write",
+                "file_list",
+                "file_apply_patch",
+            ] {
+                if available.contains(name) {
+                    active_names.insert(name.to_owned());
+                    if schema_tokens(&active_names) > tool_budget {
+                        active_names.remove(name);
+                    }
+                }
             }
         }
         let mut base_names = active_names.clone();

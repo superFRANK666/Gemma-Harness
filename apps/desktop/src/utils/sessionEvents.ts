@@ -112,14 +112,14 @@ export function findLastToolIndex(list: Activity[], callId: unknown): number {
   return fallback;
 }
 
-export function terminalResultNotices(result: Json, truncated: boolean): string[] {
+export function terminalResultNotices(result: Json, truncated: boolean, explainEmpty = true): string[] {
   const notices: string[] = [];
   if (result.notExecuted === true) {
     return [result.loop_guard === 'repeated_empty_terminal_output'
       ? '[重复调用已拦截：该命令已两次返回空输出，本次未执行]'
       : '[本次命令未执行，请查看工具详情]'];
   }
-  if (terminalHasEmptyOutput(result)) {
+  if (explainEmpty && terminalHasEmptyOutput(result)) {
     notices.push('[命令已结束，退出码 0；标准输出和标准错误均为空。如需查询信息，请检查命令参数或改用其他方式。]');
   }
   if (result.cancelled === true) notices.push('[命令已中断]');
@@ -368,4 +368,14 @@ export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+// Leave headroom between trims so sustained output does not copy the entire buffer per chunk.
+export function boundedTerminal(text: string): string {
+  if (text.length <= 1024 * 1024) return text;
+  let start = text.length - 768 * 1024;
+  const newline = text.indexOf('\n', start);
+  if (newline >= 0 && newline - start < 4096) start = newline + 1;
+  else if (/[\uDC00-\uDFFF]/.test(text[start])) start++;
+  return '[较早的终端输出已省略]\n' + text.slice(start);
 }

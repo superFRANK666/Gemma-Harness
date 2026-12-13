@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { Square, Terminal, Trash2, X } from 'lucide-react';
+import { Copy, Square, Terminal, Trash2, X } from 'lucide-react';
 import { IconButton } from './Mark';
 
 /**
@@ -76,6 +76,7 @@ export default function TerminalPanel({
   onCommandChange,
   onRunCommand,
   onStopCommand,
+  onCopyTerminal,
   onClearTerminal,
   onClose,
 }: {
@@ -89,6 +90,7 @@ export default function TerminalPanel({
   onCommandChange: (value: string) => void;
   onRunCommand: (overrideCommand?: string) => Promise<void>;
   onStopCommand: () => void;
+  onCopyTerminal: () => Promise<void>;
   onClearTerminal: () => void;
   onClose: () => void;
 }) {
@@ -149,6 +151,9 @@ export default function TerminalPanel({
           )}
         </span>
         <div className="terminal-heading-actions">
+          <IconButton label="复制终端输出" disabled={!terminal} onClick={() => void onCopyTerminal()}>
+            <Copy size={13} />
+          </IconButton>
           <IconButton
             label="清空终端"
             disabled={terminalBusy || !terminal}

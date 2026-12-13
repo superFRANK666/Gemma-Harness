@@ -596,15 +596,21 @@ mod tests {
             projector_path: String::new(),
             chat_template_path: source.to_string_lossy().into_owned(),
             context_length: 4096,
-            port: 0,
+            port: std::net::TcpListener::bind(("127.0.0.1", 0))
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .port(),
             gpu_layers: 0,
         };
         let status = engine.start(&config).unwrap();
         let args_file = dir.path().join("args.txt");
-        for _ in 0..100 {
-            if args_file.exists() {
-                break;
-            }
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !args_file.exists() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "fake server did not record arguments"
+            );
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         let args = std::fs::read_to_string(args_file).unwrap();

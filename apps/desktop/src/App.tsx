@@ -24,6 +24,7 @@ import {
 } from './utils/conversation';
 import type { Conversation } from './utils/conversation';
 import {
+  boundedTerminal,
   basename,
   buildActivitiesFromEvents,
   HISTORY_WINDOW,
@@ -100,7 +101,10 @@ export default function App() {
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const inspectorBindingRef = useRef(0);
+  const inspectionRevision = useRef(0);
+  const editorRevision = useRef(0);
+  const savingRevision = useRef<number | null>(null);
+  const [saving, setSaving] = useState(false);
   const chatFollowRef = useRef(true);
   const chatScrollTopRef = useRef(0);
   const chatResetFollowRef = useRef(false);
@@ -174,7 +178,9 @@ export default function App() {
   }, []);
 
   useLayoutEffect(() => {
-    inspectorBindingRef.current += 1;
+    inspectionRevision.current += 1;
+    editorRevision.current += 1;
+    setSaving(false);
     setCurrentDir('.');
     setFiles(null);
     setFile(null);
@@ -240,7 +246,7 @@ export default function App() {
 
   const startNewChat = useCallback(() => {
     if (bindingBusyRef.current) {
-      notify('请等待当前操作完成后再新建会话');
+      notify('请先停止当前任务或终端命令，再新建会话');
       return;
     }
     const latestConfig = configRef.current;
@@ -612,6 +618,7 @@ export default function App() {
     const turn: RunningTurn = {
       sessionId: current?.id, started: false, completed: false, stopRequested: false,
     };
+    let submitted = false;
     let key = chatKey;
     turns.current.set(key, turn);
     const nextDraft = current ? null : crypto.randomUUID();
@@ -633,7 +640,6 @@ export default function App() {
       };
       return {
         ...state,
-        draft: nextDraft && state.draft === chatKey ? nextDraft : state.draft,
         chats: new Map(state.chats).set(chatKey, view),
       };
     });
@@ -660,6 +666,7 @@ export default function App() {
 
     function onEvent(event: Json) {
       if (settled) return;
+      if (event.type === 'error' && event.message && !turn.stopRequested) notify(event.message);
       if (event.type === 'turn_completed') turn.completed = true;
       if (!turn.started) {
         turn.started = true;
@@ -718,7 +725,12 @@ export default function App() {
           const previous = chats.get(chatKey) ?? emptyConversation;
           chats.delete(chatKey);
           chats.set(saved.id, { ...previous, session: saved });
-          return { ...state, selected: state.selected === chatKey ? saved.id : state.selected, chats };
+          return {
+            ...state,
+            draft: nextDraft && state.draft === chatKey ? nextDraft : state.draft,
+            selected: state.selected === chatKey ? saved.id : state.selected,
+            chats,
+          };
         });
         sessionListRevision.current += 1;
         setSessions(old => [saved, ...old.filter(item => item.id !== saved.id)]);
@@ -736,6 +748,7 @@ export default function App() {
       updateConversation(key, view => ({
         ...view, activities: [...(view.activities ?? emptyActivities), userMessage],
       }));
+      submitted = true;
       await stream(session.id, input, onEvent, attachments.map(image => image.dataUrl));
       if (!turn.completed) pending.push({ type: 'turn_completed', status: 'completed' });
     } catch (error) {
@@ -755,11 +768,14 @@ export default function App() {
         const chats = new Map(state.chats);
         chats.set(finishedKey, {
           ...previous,
+          ...(!submitted && {
+            input: previous.input ? [input, previous.input].filter(Boolean).join('\n') : input,
+            attachments,
+          }),
           running: false,
           queueSince: null,
           activities: previous.activities?.map(item => item.running ? { ...item, running: false } : item) ?? null,
         });
-        if (!previous.session && state.selected !== finishedKey) chats.delete(finishedKey);
         return { ...state, chats };
       });
       if (turn.sessionId) void refresh(true);
@@ -775,11 +791,11 @@ export default function App() {
   }
 
   async function inspect(kind: string, path?: string) {
-    const binding = inspectorBindingRef.current;
+    const binding = ++inspectionRevision.current;
     const targetPath = kind === 'files' ? path ?? '.' : undefined;
     setPanel(kind);
     setPanelOpen(true);
-    if (kind === 'files' && targetPath !== undefined) setCurrentDir(targetPath);
+    if (kind === 'files' && !file) editorRevision.current += 1;
     if (!workspace || !desktop) return;
     setInspecting(true);
     try {
@@ -793,19 +809,21 @@ export default function App() {
               : 'file_list',
         args: kind === 'files' ? { path: targetPath || '.', limit: 150 } : {},
       });
-      if (binding !== inspectorBindingRef.current) return;
-      if (kind === 'files') setFiles(result);
-      else if (kind === 'diff') setDiffResult(result);
+      if (binding !== inspectionRevision.current) return;
+      if (kind === 'files') {
+        setCurrentDir(targetPath || '.');
+        setFiles(result);
+      } else if (kind === 'diff') setDiffResult(result);
       else setInspection(pretty(result));
     } catch (error) {
-      if (binding === inspectorBindingRef.current) notify(error);
+      if (binding === inspectionRevision.current) notify(error);
     } finally {
-      if (binding === inspectorBindingRef.current) setInspecting(false);
+      if (binding === inspectionRevision.current) setInspecting(false);
     }
   }
 
   async function capture() {
-    const binding = inspectorBindingRef.current;
+    const binding = ++inspectionRevision.current;
     setInspecting(true);
     try {
       const result = await api('execute_tool', {
@@ -813,7 +831,7 @@ export default function App() {
         name: `${computerKind}_screenshot`,
         args: {},
       });
-      if (binding !== inspectorBindingRef.current) return;
+      if (binding !== inspectionRevision.current) return;
       const parts = Array.isArray(result.content) ? (result.content as Json[]) : [];
       const image = parts.find(p => p.type === 'image' && typeof p.data === 'string');
       if (image) setPreviewImage(`data:${String(image.mimeType)};base64,${String(image.data)}`);
@@ -826,47 +844,62 @@ export default function App() {
         }),
       );
     } catch (error) {
-      if (binding === inspectorBindingRef.current) notify(error);
+      if (binding === inspectionRevision.current) notify(error);
     } finally {
-      if (binding === inspectorBindingRef.current) setInspecting(false);
+      if (binding === inspectionRevision.current) setInspecting(false);
     }
   }
 
   async function readFile(path: string) {
-    const binding = inspectorBindingRef.current;
+    const revision = ++editorRevision.current;
     try {
       const result = await api('execute_tool', {
         sessionId: current?.id,
         name: 'file_read',
         args: { path, raw: true },
       });
-      if (binding !== inspectorBindingRef.current) return;
-      const text = String(result.content ?? result.text ?? '');
-      const hash = String(result.sha256 ?? '');
-      setFile({ path, text, hash });
+      if (revision !== editorRevision.current) return;
+      if (typeof result.content !== 'string' || result.has_more || result.text_truncated ||
+          typeof result.sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(result.sha256)) {
+        throw new Error('未收到完整文件或版本校验值，无法安全编辑。');
+      }
+      // Textareas normalize line endings. Restore uniform CRLF when writing Windows files.
+      const crlf = result.content.includes('\r\n') && !/(^|[^\r])\n|\r(?!\n)/.test(result.content);
+      const text = result.content.replace(/\r\n?/g, '\n');
+      setFile({ path, text, hash: result.sha256, crlf });
       setFileText(text);
     } catch (error) {
-      if (binding === inspectorBindingRef.current) notify(error);
+      if (revision === editorRevision.current) notify(error);
     }
   }
 
   async function saveFile() {
-    if (!file) return;
-    const binding = inspectorBindingRef.current;
+    const revision = editorRevision.current;
+    if (!file || file.text === fileText || savingRevision.current === revision) return;
+    savingRevision.current = revision;
+    setSaving(true);
     try {
-      await api('execute_tool', {
+      const content = file.crlf ? fileText.replace(/\n/g, '\r\n') : fileText;
+      const result = await api('execute_tool', {
         sessionId: current?.id,
         name: 'file_write',
-        args: { path: file.path, content: fileText, expected_sha256: file.hash },
+        args: { path: file.path, content, expected_sha256: file.hash },
       });
-      if (binding !== inspectorBindingRef.current) return;
-      await readFile(file.path);
-      if (binding === inspectorBindingRef.current) {
-        setDiffResult(null);
-        notify('文件已保存');
+      if (revision !== editorRevision.current) return;
+      setDiffResult(null);
+      if (typeof result.sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(result.sha256)) {
+        throw new Error('未收到保存后的版本校验值，请核对磁盘内容。');
       }
+      // Advance only the saved baseline. The user may have continued typing.
+      setFile({ ...file, text: fileText, hash: result.sha256 });
+      notify('文件已保存');
     } catch (error) {
-      notify(error);
+      if (revision === editorRevision.current) notify(error);
+    } finally {
+      if (savingRevision.current === revision) {
+        savingRevision.current = null;
+        setSaving(false);
+      }
     }
   }
 
@@ -887,7 +920,6 @@ export default function App() {
     try {
       let truncated = false;
       let streamedOutput = false;
-      let settled = false;
       const result = await streamTool(
         {
           operationId,
@@ -896,7 +928,7 @@ export default function App() {
           args: { command: cmd, timeout_ms: 600000 },
         },
         event => {
-          if (settled || event.type !== 'tool_output') return;
+          if (event.type !== 'tool_output') return;
           let text = typeof event.text === 'string' ? event.text : '';
           if (event.truncated === true) {
             text = text.replace(LIVE_TRUNCATION_NOTICE, '');
@@ -921,12 +953,11 @@ export default function App() {
       );
       let fallback = '';
       if (!streamedOutput) {
-        settled = true;
         const out = typeof result.stdout === 'string' ? result.stdout : '';
         const err = typeof result.stderr === 'string' ? result.stderr : '';
         fallback = out + err;
       }
-      const notices = terminalResultNotices(result, truncated);
+      const notices = terminalResultNotices(result, truncated, false);
       if (fallback || notices.length) {
         setTerminal(t => {
           let next = (t ?? '') + fallback;
@@ -986,7 +1017,7 @@ export default function App() {
   function setTerminal(update: string | ((previous: string | null) => string)) {
     updateConversation(chatKey, view => ({
       ...view,
-      terminal: typeof update === 'string' ? update : update(view.terminal),
+      terminal: boundedTerminal(typeof update === 'string' ? update : update(view.terminal)),
     }));
   }
 
@@ -1160,6 +1191,7 @@ export default function App() {
               files={files}
               file={file}
               fileText={fileText}
+              saving={saving}
               diffResult={diffResult}
               inspection={inspection}
               inspecting={inspecting}
@@ -1174,6 +1206,8 @@ export default function App() {
               onSaveFile={saveFile}
               onCloseFile={() => setFile(null)}
               onComputerKindChange={kind => {
+                inspectionRevision.current += 1;
+                setInspecting(false);
                 setComputerKind(kind);
                 setInspection('');
                 setPreviewImage('');
@@ -1199,6 +1233,15 @@ export default function App() {
             onStopCommand={() =>
               void api('interrupt', { sessionId: terminalOperation }).catch(notify)
             }
+            onCopyTerminal={async () => {
+              if (!terminal) return;
+              try {
+                await navigator.clipboard.writeText(terminal);
+                notify('已复制终端输出');
+              } catch {
+                notify('无法访问剪贴板，请选中终端内容手动复制。');
+              }
+            }}
             onClearTerminal={() => setTerminal('')}
             onClose={() => setTerminalOpen(false)}
           />
@@ -1280,6 +1323,7 @@ export default function App() {
       {settings && (
         <Settings
           initialTab={settings}
+          dirtyEditor={file && fileText !== file.text ? { workspace, deviceId, path: file.path } : null}
           config={config}
           update={update}
           onDirtyChange={recordSettingsDirty}

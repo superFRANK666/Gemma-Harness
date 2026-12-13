@@ -45,16 +45,23 @@ async fn stream_tool(
     request: Value,
     on_event: Channel<Value>,
 ) -> Result<Value, String> {
-    state
+    let stream = on_event.clone();
+    let result = state
         .inner()
         .manual_tool(
             request,
             Arc::new(move |event| {
-                let _ = on_event.send(event);
+                let _ = stream.send(event);
             }),
         )
-        .await
-        .map_err(|e| format!("{e:#}"))
+        .await;
+    on_event
+        .send(json!({"type": "stream_ended"}))
+        .map_err(|error| format!("发送终端结束事件失败：{error}"))?;
+    Ok(match result {
+        Ok(value) => json!({"result": value, "error": null}),
+        Err(error) => json!({"error": format!("{error:#}")}),
+    })
 }
 #[tauri::command]
 async fn prepare_app_update(state: State<'_, Arc<Harness>>) -> Result<(), String> {

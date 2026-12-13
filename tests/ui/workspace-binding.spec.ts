@@ -102,6 +102,8 @@ async function changeBinding(page: Page, workspace: string, deviceId?: string) {
   await dialog.getByRole('button', { name: '执行设备', exact: true }).click();
   if (deviceId) await dialog.getByRole('combobox', { name: '执行设备', exact: true }).selectOption(deviceId);
   await dialog.locator('label.field').filter({ hasText: '执行设备上的工作目录' }).locator('input').fill(workspace);
+  const discard = dialog.getByLabel('切换时放弃当前文件的未保存修改');
+  if (await discard.isVisible()) await discard.check();
   await dialog.getByRole('button', { name: '保存设置', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   if (workspace) await expect(page.locator('.workspace-path')).toHaveText(workspace);
@@ -204,8 +206,71 @@ test('starting a new chat from a historical binding removes that history workspa
   await openFile(page, 'LOCAL A original\n');
   await page.getByRole('textbox', { name: '文件编辑器', exact: true }).fill('UNSAVED HISTORICAL A');
   await page.getByRole('button', { name: /新会话/ }).click();
+  await expect(page.getByRole('alert')).toContainText('请先保存编辑内容');
+  await expect(page.getByLabel('文件编辑器')).toHaveValue('UNSAVED HISTORICAL A');
+  await page.getByRole('button', { name: '← 文件', exact: true }).click();
+  await page.getByRole('button', { name: '放弃修改', exact: true }).click();
+  await page.getByRole('button', { name: /新会话/ }).click();
   await expect(page.locator('.workspace-path')).toHaveText(workspaceB);
   await expect(page.getByRole('textbox', { name: '文件编辑器', exact: true })).toHaveCount(0);
   await openFile(page, 'LOCAL B original\n');
   expect(await writes(page)).toEqual([]);
+});
+
+test('saving advances the hash without overwriting newer edits or accepting duplicate saves', async ({ page }) => {
+  await bindingFixture(page);
+  await openFile(page, 'LOCAL A original\n');
+  const editor = page.getByLabel('文件编辑器');
+  await editor.fill('first');
+  await delayNext(page, 'file_write');
+  await editor.press('Control+s');
+  await expect(page.getByRole('button', { name: '保存中…' })).toBeDisabled();
+  await editor.fill('second');
+  await editor.press('Meta+s');
+  expect(await writes(page)).toHaveLength(1);
+  await releaseDelayed(page);
+  await expect(editor).toHaveValue('second');
+  await expect(page.locator('.file-dirty-badge')).toBeVisible();
+  await editor.press('Control+s');
+  await expect(page.locator('.file-dirty-badge')).toHaveCount(0);
+  expect((await writes(page))[1]).toMatchObject({ content: 'second', expected_sha256: 'd'.repeat(64) });
+});
+
+test('Windows line endings survive editing and repeated back clicks require explicit discard', async ({ page }) => {
+  await bindingFixture(page);
+  await page.evaluate(() => {
+    const ipc = (window as any).__TAURI_INTERNALS__;
+    const invoke = ipc.invoke.bind(ipc);
+    ipc.invoke = async (cmd: string, args: any) => {
+      const result = await invoke(cmd, args);
+      if (args?.request?.name === 'file_read') result.content = 'first\r\nsecond\r\n';
+      return result;
+    };
+  });
+  await openFile(page, 'first\nsecond\n');
+  const editor = page.getByLabel('文件编辑器');
+  await editor.fill('first\nchanged\n');
+  const back = page.getByRole('button', { name: '← 文件', exact: true });
+  await back.click();
+  await back.click();
+  await expect(editor).toHaveValue('first\nchanged\n');
+  await page.getByRole('button', { name: '继续编辑' }).click();
+  await editor.press('Control+s');
+  await expect.poll(() => writes(page)).toHaveLength(1);
+  expect((await writes(page))[0].content).toBe('first\r\nchanged\r\n');
+});
+
+test('changing settings cannot silently discard a dirty editor', async ({ page }) => {
+  await bindingFixture(page);
+  await openFile(page, 'LOCAL A original\n');
+  await page.getByLabel('文件编辑器').fill('keep me');
+  await page.getByRole('button', { name: /设置与连接/ }).click();
+  const dialog = page.getByRole('dialog', { name: '设置与连接' });
+  await dialog.getByRole('button', { name: '执行设备', exact: true }).click();
+  await dialog.locator('label.field').filter({ hasText: '执行设备上的工作目录' }).locator('input').fill(workspaceB);
+  await dialog.getByRole('button', { name: '保存设置', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('确认放弃修改');
+  await dialog.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(page.locator('.workspace-path')).toHaveText(workspaceA);
+  await expect(page.getByLabel('文件编辑器')).toHaveValue('keep me');
 });

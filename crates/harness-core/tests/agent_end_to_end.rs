@@ -1498,8 +1498,8 @@ async fn repeated_tool_loop_stops_at_its_documented_step_budget_and_saves_result
     .await?;
     let fixture = Fixture::new(&model, 262144).await?;
     let error = fixture.turn("持续列目录直到预算耗尽").await.unwrap_err();
-    assert!(error.to_string().contains("48"));
-    assert_eq!(model.captured().len(), 48);
+    assert!(error.to_string().contains("96"));
+    assert_eq!(model.captured().len(), 96);
     let stored = fixture.stored().await?;
     assert_eq!(
         stored["events"]
@@ -1508,7 +1508,7 @@ async fn repeated_tool_loop_stops_at_its_documented_step_budget_and_saves_result
             .iter()
             .filter(|event| event["kind"] == "message" && event["payload"]["role"] == "tool")
             .count(),
-        48
+        96
     );
     assert!(fixture
         .harness
@@ -1788,12 +1788,16 @@ async fn overflow_recovery_preserves_earlier_corrections_at_user_priority() -> R
 async fn one_user_turn_can_compact_completed_tool_cycles_and_continue() -> Result<()> {
     let normal_requests = Arc::new(AtomicUsize::new(0));
     let counter = normal_requests.clone();
-    let model = MockModel::start(move |_, request| {
+    let model = MockModel::start(move |step, request| {
         if request["tools"].is_null() {
             return answer("Large file reads completed. Continue from actual file state; detailed output remains in logs.");
         }
+        // The adaptive budget can defer file_read before summarizing history.
+        if !request["tools"].as_array().unwrap().iter().any(|t| t["function"]["name"] == "file_read") {
+            return calls(vec![function(&format!("load-{step}"), "tool_search", json!({"query":"file_read"}))]);
+        }
         let index = counter.fetch_add(1, Ordering::SeqCst);
-        if index < 4 {
+        if index < 10 {
             calls(vec![function(&format!("inspect-{index}"), "file_read", json!({"path":"large.txt","start_line":1,"line_count":2}))])
         } else {
             answer("已完成多轮读取。")
@@ -1812,7 +1816,7 @@ async fn one_user_turn_can_compact_completed_tool_cycles_and_continue() -> Resul
         requests.iter().any(|request| request["tools"].is_null()),
         "the fixture did not exercise context compaction"
     );
-    assert_eq!(normal_requests.load(Ordering::SeqCst), 5);
+    assert_eq!(normal_requests.load(Ordering::SeqCst), 11);
     for request in requests
         .iter()
         .filter(|request| request["tools"].is_array())
@@ -2091,8 +2095,8 @@ async fn gemma4_thinking_can_retry_an_unemitted_truncated_generation_once() -> R
     fixture.turn("Solve the task").await?;
     let requests = model.captured();
     assert_eq!(requests.len(), 2);
-    assert_eq!(requests[0]["max_tokens"], 2048);
-    assert_eq!(requests[1]["max_tokens"], 4096);
+    assert_eq!(requests[0]["max_tokens"], 16384 / 3);
+    assert_eq!(requests[1]["max_tokens"], 16384 / 2);
     assert!(fixture
         .events
         .lock()

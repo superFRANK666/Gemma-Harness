@@ -22,6 +22,7 @@ export interface OpenFileState {
   path: string;
   text: string;
   hash: string;
+  crlf: boolean;
 }
 
 export default function InspectorPanel({
@@ -32,6 +33,7 @@ export default function InspectorPanel({
   files,
   file,
   fileText,
+  saving,
   diffResult,
   inspection,
   inspecting,
@@ -56,6 +58,7 @@ export default function InspectorPanel({
   files: Json | null;
   file: OpenFileState | null;
   fileText: string;
+  saving: boolean;
   diffResult: Json | null;
   inspection: string;
   inspecting: boolean;
@@ -97,7 +100,7 @@ export default function InspectorPanel({
     : null;
 
   function requestCloseFile() {
-    if (dirty && !discardConfirm) {
+    if (dirty) {
       setDiscardConfirm(true);
       return;
     }
@@ -146,7 +149,7 @@ export default function InspectorPanel({
             {file ? (
               <div className="file-editor">
                 <div className="file-editor-bar">
-                  <button type="button" onClick={requestCloseFile}>
+                  <button type="button" disabled={saving} onClick={requestCloseFile}>
                     ← 文件
                   </button>
                   <span title={file.path}>
@@ -160,10 +163,10 @@ export default function InspectorPanel({
                   <button
                     type="button"
                     className={dirty ? 'is-dirty' : ''}
-                    disabled={!dirty}
+                    disabled={!dirty || saving}
                     onClick={() => void onSaveFile()}
                   >
-                    保存
+                    {saving ? '保存中…' : '保存'}
                   </button>
                 </div>
                 {discardConfirm && (
@@ -172,6 +175,7 @@ export default function InspectorPanel({
                     <button
                       type="button"
                       className="text-danger"
+                      disabled={saving}
                       onClick={() => {
                         setDiscardConfirm(false);
                         onCloseFile();
@@ -187,12 +191,14 @@ export default function InspectorPanel({
                 <textarea
                   aria-label="文件编辑器"
                   spellCheck={false}
+                  autoCorrect="off"
+                  autoCapitalize="off"
                   value={fileText}
                   onChange={e => onFileTextChange(e.target.value)}
                   onKeyDown={e => {
                     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
                       e.preventDefault();
-                      if (dirty) void onSaveFile();
+                      if (dirty && !saving) void onSaveFile();
                     }
                   }}
                 />

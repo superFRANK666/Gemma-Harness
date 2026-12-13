@@ -31,6 +31,7 @@ import { VersionControl, type UpdateController } from './UpdateControl';
 
 interface Props {
   initialTab: string;
+  dirtyEditor: { workspace: string; deviceId: string; path: string } | null;
   config: Config;
   onClose: () => void;
   onSave: (config: Config, appearanceOnly?: boolean) => void;
@@ -60,6 +61,7 @@ const tabs = [
 
 export default function Settings({
   initialTab,
+  dirtyEditor,
   config,
   onClose,
   onSave,
@@ -72,6 +74,7 @@ export default function Settings({
   const [selected, setSelected] = useState(config.selectedConnectionId);
   const [pendingRemoval, setPendingRemoval] = useState<Connection | null>(null);
   const [busy, setBusy] = useState('');
+  const [discardTarget, setDiscardTarget] = useState('');
   const [report, setReport] = useState<Json | null>(null);
   const [models, setModels] = useState<Json[]>([]);
   const [invitation, setInvitation] = useState('');
@@ -285,7 +288,14 @@ export default function Settings({
     if (!closedRef.current) setDraft(saved);
   }
 
+  const destination = JSON.stringify([draft.deviceId, draft.workspace, dirtyEditor?.path]);
+  const changesBinding = dirtyEditor &&
+    (dirtyEditor.workspace !== draft.workspace || dirtyEditor.deviceId !== draft.deviceId);
+
   async function saveConfiguration() {
+    if (changesBinding && discardTarget !== destination) {
+      throw new Error('切换工作目录或设备将关闭当前文件。请取消设置并保存文件，或确认放弃修改。');
+    }
     const saved = await api<Config>('save_settings', { config: draft });
     acceptSaved(saved);
     return saved;
@@ -301,12 +311,14 @@ export default function Settings({
       const onlyAppearance =
         JSON.stringify(draftSettings) === JSON.stringify(savedSettings) &&
         (appearanceChanged || tab === 'appearance');
-      const saved = onlyAppearance
-        ? await api<Config>('save_appearance', {
-            appearance: normalizeAppearance(draft.appearance),
-          })
-        : await api<Config>('save_settings', { config: draft });
-      acceptSaved(saved, onlyAppearance);
+      if (onlyAppearance) {
+        const saved = await api<Config>('save_appearance', {
+          appearance: normalizeAppearance(draft.appearance),
+        });
+        acceptSaved(saved, true);
+      } else {
+        await saveConfiguration();
+      }
       if (!closedRef.current) closeSettings();
     });
   }
@@ -1547,8 +1559,18 @@ export default function Settings({
 
           <footer>
             <span>
-              <ShieldCheck size={12} />
-              {desktop ? '设置仅保存在本机' : '浏览器预览 · 系统功能需桌面应用'}
+              {changesBinding ? (
+                <label className="discard-editor" title={dirtyEditor.path}>
+                  <input type="checkbox" checked={discardTarget === destination}
+                    onChange={e => setDiscardTarget(e.target.checked ? destination : '')} />
+                  切换时放弃当前文件的未保存修改
+                </label>
+              ) : (
+                <>
+                  <ShieldCheck size={12} />
+                  {desktop ? '设置仅保存在本机' : '浏览器预览 · 系统功能需桌面应用'}
+                </>
+              )}
             </span>
             <button type="button" className="secondary-button" onClick={closeSettings}>
               取消

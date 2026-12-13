@@ -1621,7 +1621,7 @@ dependencies = [
 
 [[package]]
 name = "harness-core"
-version = "0.3.12"
+version = "0.3.13"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1649,7 +1649,7 @@ dependencies = [
 
 [[package]]
 name = "harness-desktop"
-version = "0.3.12"
+version = "0.3.13"
 dependencies = [
  "harness-core",
  "serde_json",
@@ -1663,14 +1663,13 @@ dependencies = [
 
 [[package]]
 name = "harness-executor"
-version = "0.3.12"
+version = "0.3.13"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
  "dunce",
  "globset",
  "libc",
- "serde",
  "serde_json",
  "sha2",
  "tempfile",
@@ -1682,10 +1681,9 @@ dependencies = [
 
 [[package]]
 name = "harness-model"
-version = "0.3.12"
+version = "0.3.13"
 dependencies = [
  "anyhow",
- "async-trait",
  "futures-util",
  "reqwest 0.12.28",
  "serde",
@@ -1697,7 +1695,7 @@ dependencies = [
 
 [[package]]
 name = "harness-remote"
-version = "0.3.12"
+version = "0.3.13"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1722,7 +1720,7 @@ dependencies = [
 
 [[package]]
 name = "harness-update-verify"
-version = "0.3.12"
+version = "0.3.13"
 dependencies = [
  "base64 0.22.1",
  "minisign-verify",

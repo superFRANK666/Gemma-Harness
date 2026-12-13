@@ -342,3 +342,30 @@ test('the desktop layout stays within a supported narrow window', async ({ page 
   await expect(dialog.getByRole('button', { name: '保存设置', exact: true })).toBeVisible();
   await screenshot(page, 'narrow-settings');
 });
+
+test('failed session creation restores the message and attachment without sending', async ({ page }) => {
+  const config = structuredClone(baseConfig);
+  config.workspace = '/tmp/draft';
+  config.connections[0].model = 'fixture';
+  await installDesktopFixture(page, { config });
+  await page.goto('/');
+  await expect(page.locator('.workspace-path')).toHaveText(config.workspace);
+  await page.evaluate(() => {
+    const ipc = (window as any).__TAURI_INTERNALS__;
+    const invoke = ipc.invoke.bind(ipc);
+    ipc.invoke = (cmd: string, args: any) => {
+      if (args?.request?.action === 'create_session') throw new Error('无法创建测试会话');
+      return invoke(cmd, args);
+    };
+  });
+  const message = page.getByLabel('消息', { exact: true });
+  await message.fill('保留我的草稿');
+  await page.getByLabel('选择图片').setInputFiles({ name: 'draft.png', mimeType: 'image/png', buffer: Buffer.from('fixture') });
+  await expect(page.locator('.attachment-chip')).toBeVisible();
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('无法创建测试会话');
+  await page.getByRole('button', { name: /新会话/ }).click();
+  await expect(message).toHaveValue('保留我的草稿');
+  await expect(page.locator('.attachment-chip')).toContainText('draft.png');
+  expect((await ipcCalls(page)).some(call => call.cmd === 'stream_turn')).toBe(false);
+});

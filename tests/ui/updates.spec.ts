@@ -57,7 +57,7 @@ test('a downloaded update waits for unsent input before installing and restartin
   const input = page.getByRole('textbox', { name: '消息', exact: true });
   await input.fill('尚未发送');
   await panel.getByRole('button', { name: '下载并安装' }).click();
-  await expect(panel).toContainText('请先发送或清空未提交的消息');
+  await expect(panel).toContainText('请先处理「新会话」中未提交的消息');
   expect(await calls(page)).toEqual(['plugin:updater|check', 'plugin:updater|download']);
   await input.fill('');
   await panel.getByRole('button', { name: '安装并重启' }).click();
