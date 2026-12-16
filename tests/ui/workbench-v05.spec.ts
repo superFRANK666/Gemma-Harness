@@ -16,6 +16,9 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 const message = (page: Page) => page.getByRole('textbox', { name: '消息', exact: true });
 const requests = async (page: Page) =>
   (await ipcCalls(page)).filter(c => c.cmd === 'command').map(c => c.args.request as Json);
+const folderOptions = { directory: true, multiple: false };
+const pickerCalls = async (page: Page) =>
+  (await ipcCalls(page)).filter(c => c.cmd === 'plugin:dialog|open').map(c => c.args.options);
 const toolNames = async (page: Page) =>
   (await requests(page)).filter(r => r.action === 'execute_tool').map(r => r.name);
 
@@ -106,10 +109,22 @@ test('setup shows only missing actions and never offers a second picker inside t
   await expect(button(page, '截图')).toBeDisabled();
   expect(await toolNames(page)).toEqual([]);
   await button(page, '选择项目').click();
+  // The first picker loads its plugin lazily. Wait for the fixture's cancellation before opening it again.
+  await expect.poll(() => pickerCalls(page)).toEqual([folderOptions]);
   await button(page, '打开项目').click();
-  await expect
-    .poll(async () => (await ipcCalls(page)).filter(c => c.cmd === 'plugin:dialog|open').length)
-    .toBe(2);
+  await expect.poll(() => pickerCalls(page)).toEqual([folderOptions, folderOptions]);
+  expect((await requests(page)).some(request => request.action === 'open_project')).toBe(false);
+});
+
+test('overlapping project entry points open only one folder picker', async ({ page }) => {
+  await open(page, { workspace: '', connections: baseConfig.connections });
+  const entries = page.getByRole('button', { name: /^(打开项目|选择项目)$/ });
+  await expect(entries).toHaveCount(2);
+  // Trigger both handlers in one turn, before the first asynchronous dialog can settle.
+  await entries.evaluateAll(elements => elements.forEach(element => (element as HTMLButtonElement).click()));
+  await expect(page.getByRole('alert')).toContainText('再切换项目');
+  await expect.poll(() => pickerCalls(page)).toEqual([folderOptions]);
+  expect((await requests(page)).some(request => request.action === 'open_project')).toBe(false);
 });
 
 test('example insertion respects the cursor, selected content, and absence of a send action', async ({
