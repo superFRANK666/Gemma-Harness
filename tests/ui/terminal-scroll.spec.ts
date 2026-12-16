@@ -273,7 +273,9 @@ test('large terminal history keeps a bounded tail that can be copied and cleared
   expect(text).toContain('最后一行🙂');
   await copy.click();
   await expect(page.getByRole('alert')).toContainText('已复制终端输出');
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(text);
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  // Windows can expose the fixture's LF line endings as CRLF on the system clipboard.
+  expect(process.platform === 'win32' ? copied.replace(/\r\n/g, '\n') : copied).toBe(text);
   await page.getByRole('button', { name: '清空终端' }).click();
   await expect(copy).toBeDisabled();
 });
