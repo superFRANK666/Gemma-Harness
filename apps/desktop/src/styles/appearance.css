@@ -1,0 +1,215 @@
+/* Appearance Settings */
+.appearance-section {
+  padding: 0;
+  border: 0;
+  margin: 0 0 24px;
+  min-width: 0;
+}
+
+.appearance-section legend,
+.appearance-section h3 {
+  padding: 0;
+  font-size: calc(12.5px * var(--ui-font-scale));
+  font-weight: 550;
+  color: var(--text);
+  margin: 0 0 13px;
+}
+
+.theme-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.theme-options > button {
+  padding: 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  color: var(--text-secondary);
+  text-align: left;
+  min-width: 0;
+}
+
+.theme-options > button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-dark);
+  color: var(--accent);
+}
+
+.theme-options > button > span:last-child {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: calc(11.5px * var(--ui-font-scale));
+  padding: 10px 2px 3px;
+  white-space: nowrap;
+}
+
+.theme-options > button > span:last-child > svg:last-child:not(:first-child) {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.theme-thumbnail {
+  display: block;
+  position: relative;
+  height: 70px;
+  border-radius: 4px;
+  border: 1px solid #a2ad9b55;
+  overflow: hidden;
+  background: #f3f5ef;
+}
+
+.theme-thumbnail > i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 25%;
+  background: #dfe6d8;
+  border-right: 1px solid #a2ad9b55;
+}
+
+.theme-thumbnail > b,
+.theme-thumbnail > em {
+  position: absolute;
+  height: 5px;
+  left: 34%;
+  right: 14%;
+  top: 24px;
+  background: #a1b494;
+  border-radius: 3px;
+}
+
+.theme-thumbnail > em {
+  top: 37px;
+  right: 29%;
+  opacity: 0.5;
+}
+
+.theme-thumbnail-dark {
+  background: #1b2118;
+}
+
+.theme-thumbnail-dark > i {
+  background: #11170e;
+}
+
+.theme-thumbnail-system {
+  background: linear-gradient(110deg, #f3f5ef 0%, #f3f5ef 50%, #1b2118 50%, #1b2118 100%);
+}
+
+.theme-thumbnail-system > i {
+  background: #dfe6d8;
+}
+
+.accent-options {
+  display: flex;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+.accent-options > button {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px 10px;
+  color: var(--text-secondary);
+  font-size: calc(11px * var(--ui-font-scale));
+}
+
+.accent-options > button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-dark);
+  color: var(--accent);
+}
+
+.accent-swatch {
+  height: 18px;
+  width: 18px;
+  border-radius: 50%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  color: #fff;
+  flex-shrink: 0;
+}
+
+.accent-swatch-sage {
+  background: #668349;
+}
+
+.accent-swatch-blue {
+  background: #497db4;
+}
+
+.accent-swatch-violet {
+  background: #8a61ba;
+}
+
+.accent-swatch-amber {
+  background: #a77a2b;
+}
+
+.appearance-section .field-row label {
+  margin-bottom: 14px;
+}
+
+.appearance-hint {
+  font-size: calc(10.5px * var(--ui-font-scale));
+  color: var(--muted);
+  line-height: 1.75;
+  margin: 0;
+}
+
+.appearance-preview {
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface-low);
+  padding: 17px;
+  margin-bottom: 19px;
+}
+
+.appearance-preview > div {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: calc(11.5px * var(--ui-font-scale));
+  color: var(--text);
+}
+
+.appearance-preview small {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: calc(10px * var(--ui-font-scale));
+}
+
+.appearance-preview p {
+  font-size: calc(12.5px * var(--ui-font-scale));
+  line-height: 1.85;
+  color: var(--text);
+  margin: 15px 0 12px;
+}
+
+.appearance-preview p span {
+  color: var(--text-secondary);
+}
+
+.appearance-preview pre {
+  padding: 13px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--code-bg);
+  color: var(--text-secondary);
+  line-height: 1.8;
+  font-size: var(--code-font-size);
+  overflow: auto;
+}
+
+.appearance-preview > a {
+  font-size: calc(11px * var(--ui-font-scale));
+}
+
+.appearance-reset {
+  margin-bottom: 5px;
+}

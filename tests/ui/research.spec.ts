@@ -53,7 +53,7 @@ async function install(page: Page, compact = false) {
   }
   await installDesktopFixture(page, { config, sessions: [session], streamEvents });
   await page.goto('/');
-  await expect(page.getByRole('button', { name: session.title })).toBeVisible();
+  await expect(page.getByRole('button', { name: session.title, exact:true })).toBeVisible();
   await page.evaluate(({ events, session }) => {
     const target = window as unknown as {
       __TAURI_INTERNALS__: { invoke: (cmd: string, args?: Json) => Promise<unknown> };
@@ -123,7 +123,7 @@ test('read-only mode locks after first send and live tool evidence and message i
   const policy = page.getByRole('button', { name: '模型只读' });
   await policy.click();
   await expect(page.getByText('审查代码质量')).toBeVisible();
-  await expect(page.getByText('操作浏览器与桌面')).toHaveCount(0);
+  await expect(page.getByText('检查电脑操作能力')).toHaveCount(0);
   await screenshot(page, 'readonly-workbench');
   await page.getByRole('textbox', { name: '消息', exact: true }).fill('查找项目的启动入口');
   await page.getByRole('textbox', { name: '消息', exact: true }).press('Enter');
@@ -150,7 +150,7 @@ test('read-only mode locks after first send and live tool evidence and message i
   const calls = await requests(page);
   expect(calls.find(r => r.action === 'create_session')).toMatchObject({ modelReadOnly: true });
   expect(calls.find(r => r.action === 'set_message_bookmark')).toMatchObject({ sessionId: 'fixture-session', seq: 92, bookmarked: true });
-  expect(calls.some(r => r.name === 'file_list')).toBeFalsy();
+  expect(calls.filter(r=>r.name==='file_list')).toHaveLength(1);
 });
 
 test('a backend without read-only acknowledgement never receives the prompt', async ({ page }) => {
@@ -243,7 +243,8 @@ test('code search opens the exact CRLF line, quotes into an existing draft and r
 
 test('code search handles disconnection, cancellation and late completion on compact high-contrast layouts', async ({ page }) => {
   await install(page, true);
-  await page.getByRole('button', { name: /正文与收藏/ }).click();
+  await page.getByRole('button', { name: /搜索与收藏/ }).click();
+  await page.getByRole('button', { name: '消息',exact:true }).click();
   await page.getByRole('searchbox').fill('错误');
   await expect(page.getByText('读取失败')).toBeVisible();
   await page.getByRole('button', { name: '项目代码', exact: true }).click();
@@ -268,7 +269,8 @@ test('code search handles disconnection, cancellation and late completion on com
   const calls = await requests(page);
   expect(calls.at(-1)).toMatchObject({ action: 'interrupt', sessionId: calls.at(-2)?.operationId });
   await page.getByRole('button', { name: '关闭搜索' }).click();
-  await page.getByRole('button', { name: session.title }).click();
+  await page.getByRole('button', { name: session.title, exact:true }).click();
+  await page.getByRole('button',{name:'显示详情'}).click();
   await page.getByRole('button', { name: '任务', exact: true }).click();
   await screenshot(page, 'task-compact');
   for (const selector of ['.inspector-tabs', '.task-panel', '.sidebar', '.app-shell']) {

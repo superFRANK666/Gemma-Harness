@@ -7,6 +7,14 @@ import { ArrowDownToLine, Loader2, RefreshCw, X } from 'lucide-react';
 import { desktop } from '../bridge';
 
 const CHECK_INTERVAL = 6 * 60 * 60 * 1000;
+function interruptedDownload(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  if (/signature|certificate|verification|checksum|invalid key/i.test(message)) return false;
+  return /connection (?:reset|closed|aborted)|timed? ?out|error sending request|network|broken pipe|incomplete message|unexpected eof|error decoding response body/i.test(
+    message,
+  );
+}
+
 type Phase =
   | 'idle'
   | 'checking'
@@ -39,12 +47,18 @@ export function useAppUpdates(
   callbacksRef.current = { beginInstall, endInstall };
 
   const checkForUpdate = useCallback(async (manual: boolean) => {
-    if (!desktop || workingRef.current || installedRef.current || (!manual && updateRef.current)) {
+    if (
+      !desktop ||
+      workingRef.current ||
+      downloadedRef.current ||
+      installedRef.current ||
+      (!manual && updateRef.current)
+    ) {
       return;
     }
     if (manual) {
       showCheckRef.current = true;
-      setOpen(true);
+      setOpen(false);
       setPhase('checking');
       setMessage('');
     }
@@ -54,9 +68,7 @@ export function useAppUpdates(
       // Bypass intermediate HTTP/proxy caches when the user explicitly checks for updates.
       const update = await check({
         timeout: 15000,
-        ...(manual
-          ? { headers: { 'Cache-Control': 'no-cache', Pragma: 'no-cache' } }
-          : {}),
+        ...(manual ? { headers: { 'Cache-Control': 'no-cache', Pragma: 'no-cache' } } : {}),
       });
       if (!mountedRef.current) {
         if (update) await update.close().catch(() => {});
@@ -78,7 +90,7 @@ export function useAppUpdates(
       }
     } catch (error) {
       if (mountedRef.current && showCheckRef.current) {
-        setPhase('error');
+        setPhase(updateRef.current ? 'available' : 'error');
         setMessage(error instanceof Error ? error.message : String(error));
       }
     } finally {
@@ -89,7 +101,10 @@ export function useAppUpdates(
 
   useEffect(() => {
     mountedRef.current = true;
-    if (!desktop) return () => { mountedRef.current = false; };
+    if (!desktop)
+      return () => {
+        mountedRef.current = false;
+      };
     const initial = setTimeout(() => void checkForUpdate(false), 3000);
     const interval = setInterval(() => void checkForUpdate(false), CHECK_INTERVAL);
     return () => {
@@ -140,11 +155,7 @@ export function useAppUpdates(
           installed
             ? '更新已安装，但未能自动重启，请手动重新打开应用。'
             : `安装失败：${error instanceof Error ? error.message : String(error)}${
-                cleanupError
-                  ? '；请重新打开应用后重试。'
-                  : prepared
-                    ? '；本地推理服务可能需要重新启动。'
-                    : ''
+                cleanupError ? '；请重新打开应用后重试。' : prepared ? '；本地推理服务可能需要重新启动。' : ''
               }`,
         );
       }
@@ -155,27 +166,40 @@ export function useAppUpdates(
 
   async function downloadAndInstall(fromSettings: boolean) {
     const update = updateRef.current;
-    if (!update || workingRef.current) return;
+    if (!update || workingRef.current || checkingRef.current || installedRef.current) return;
     workingRef.current = true;
     setMessage('');
     try {
       if (!downloadedRef.current) {
         setPhase('downloading');
-        setProgress(null);
-        let downloaded = 0;
-        let total: number | undefined;
-        await update.download(
-          event => {
-            if (event.event === 'Started') total = event.data.contentLength;
-            else if (event.event === 'Progress') {
-              downloaded += event.data.chunkLength;
-              if (total && mountedRef.current) {
-                setProgress(Math.min(100, Math.round((downloaded / total) * 100)));
+        const download = async () => {
+          setProgress(null);
+          let downloaded = 0;
+          let total: number | undefined;
+          await update.download(
+            event => {
+              if (event.event === 'Started') total = event.data.contentLength;
+              else if (event.event === 'Progress') {
+                downloaded += event.data.chunkLength;
+                if (total && mountedRef.current) {
+                  setProgress(Math.min(100, Math.round((downloaded / total) * 100)));
+                }
               }
-            }
-          },
-          { timeout: 600000 },
-        );
+            },
+            { timeout: 600000 },
+          );
+        };
+        try {
+          await download();
+        } catch (error) {
+          if (!mountedRef.current || !interruptedDownload(error)) throw error;
+          setMessage('下载连接中断，正在重试…');
+          setProgress(null);
+          await new Promise(resolve => setTimeout(resolve, 1000));
+          if (!mountedRef.current) return;
+          await download();
+          setMessage('');
+        }
         downloadedRef.current = true;
       }
       if (mountedRef.current) await installDownloaded(update, fromSettings);
@@ -186,6 +210,7 @@ export function useAppUpdates(
       }
     } finally {
       workingRef.current = false;
+      if (!mountedRef.current) void update.close().catch(() => {});
     }
   }
 
@@ -203,13 +228,7 @@ export function useAppUpdates(
 
 export type UpdateController = ReturnType<typeof useAppUpdates>;
 
-function UpdateStatus({
-  update,
-  fromSettings,
-}: {
-  update: UpdateController;
-  fromSettings: boolean;
-}) {
+function UpdateStatus({ update, fromSettings }: { update: UpdateController; fromSettings: boolean }) {
   const { phase, version, message, progress } = update;
   return (
     <>
@@ -273,19 +292,15 @@ export default function UpdateControl({ update }: { update: UpdateController }) 
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [open, phase, setOpen]);
 
+  // Routine checks live in Settings. Keep the status bar for actionable states.
+  if (phase === 'idle' || phase === 'current' || phase === 'checking' || phase === 'error') return null;
   return (
     <div className="update-anchor">
       <button
         type="button"
         className="update-trigger"
         aria-expanded={open}
-        onClick={() => {
-          if (phase === 'idle' || phase === 'current' || phase === 'error') {
-            void update.checkForUpdate(true);
-          } else {
-            setOpen(value => !value);
-          }
-        }}
+        onClick={() => setOpen(value => !value)}
       >
         <RefreshCw size={12} />
         {phase === 'available' || phase === 'downloaded'
@@ -294,7 +309,7 @@ export default function UpdateControl({ update }: { update: UpdateController }) 
             ? '正在下载更新'
             : phase === 'installed'
               ? '待重启更新'
-              : '检查更新'}
+              : '正在安装更新'}
       </button>
       {open && (
         <section className="update-panel" aria-label="应用更新" role="region">
@@ -311,15 +326,6 @@ export default function UpdateControl({ update }: { update: UpdateController }) 
             </button>
           </header>
           <UpdateStatus update={update} fromSettings={false} />
-          {(phase === 'error' || phase === 'current') && (
-            <button
-              className="secondary-button"
-              type="button"
-              onClick={() => void update.checkForUpdate(true)}
-            >
-              重新检查
-            </button>
-          )}
         </section>
       )}
     </div>
@@ -370,6 +376,7 @@ export function VersionControl({ update }: { update: UpdateController }) {
               disabled={
                 update.phase === 'checking' ||
                 update.phase === 'downloading' ||
+                update.phase === 'downloaded' ||
                 update.phase === 'installing' ||
                 update.phase === 'installed'
               }

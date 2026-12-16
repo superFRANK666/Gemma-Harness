@@ -17,8 +17,13 @@ export interface Selection {
 
 export async function readSnapshot(path: string, sessionId?: string): Promise<OpenFileState> {
   const result = await api('execute_tool', { sessionId, name: 'file_read', args: { path, raw: true } });
-  if (typeof result.content !== 'string' || result.has_more || result.text_truncated ||
-      typeof result.sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(result.sha256)) {
+  if (
+    typeof result.content !== 'string' ||
+    result.has_more ||
+    result.text_truncated ||
+    typeof result.sha256 !== 'string' ||
+    !/^[a-f0-9]{64}$/i.test(result.sha256)
+  ) {
     throw new Error('未收到完整文件或版本校验值，无法安全编辑。');
   }
   // Textareas normalize line endings. Restore uniform CRLF when writing Windows files.
@@ -45,13 +50,23 @@ function changedBlock(base: string, next: string) {
 export function mergeDraft(base: string, draft: string, disk: string): string | null {
   if (draft === disk || base === disk) return draft;
   if (base === draft) return disk;
-  const [first, second] = [changedBlock(base, draft), changedBlock(base, disk)].sort((a, b) => a.start - b.start);
+  const [first, second] = [changedBlock(base, draft), changedBlock(base, disk)].sort(
+    (a, b) => a.start - b.start,
+  );
   if (first.start === second.start || first.end > second.start) return null;
-  return base.slice(0, first.start) + first.replacement + base.slice(first.end, second.start)
-    + second.replacement + base.slice(second.end);
+  return (
+    base.slice(0, first.start) +
+    first.replacement +
+    base.slice(first.end, second.start) +
+    second.replacement +
+    base.slice(second.end)
+  );
 }
 
-export function locateMatch(text: string, { line, query }: { line: number; query: string }): Selection | undefined {
+export function locateMatch(
+  text: string,
+  { line, query }: { line: number; query: string },
+): Selection | undefined {
   if (!Number.isSafeInteger(line) || line < 1 || !query) return;
   let offset = 0;
   for (let n = 1; n < line; n++) {
@@ -83,4 +98,24 @@ export function positionEditor(el: HTMLTextAreaElement, match: Selection) {
   el.parentElement!.append(ruler);
   el.scrollLeft = ruler.offsetWidth - el.clientWidth / 3;
   ruler.remove();
+}
+
+export const MAX_QUOTE = 8000;
+
+export function describeQuote(label: string, content: string, dirty = false, truncated = false) {
+  const title =
+    label.replace(/[\r\n]/g, ' ') + (dirty ? '（未保存）' : '') + (truncated ? '（节选前 8000 字符）' : '');
+  // An indented block keeps Markdown fences inside the quoted text.
+  return title + '\n\n' + content.replace(/\n$/, '').replace(/^/gm, '    ');
+}
+
+export function describeSelection(path: string, text: string, dirty: boolean, { start, end }: Selection) {
+  if (start >= end || end - start > MAX_QUOTE) return '';
+  const first = lineAt(text, start),
+    last = lineAt(text, end - 1);
+  return describeQuote(
+    path + ':L' + first + (last === first ? '' : '-L' + last),
+    text.slice(start, end),
+    dirty,
+  );
 }

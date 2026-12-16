@@ -44,7 +44,7 @@ export interface FixtureOptions {
 export async function installDesktopFixture(page: Page, options: FixtureOptions = {}) {
   await page.addInitScript(({ initialConfig, initialProjects, initialSessions, discovery, diagnosis, streamEvents }) => {
     const calls: { cmd: string; args: Record<string, unknown> }[] = [];
-    const state = { config: structuredClone(initialConfig), sessions: structuredClone(initialSessions) as Record<string, unknown>[], projects: initialProjects ? structuredClone(initialProjects) : undefined, engineRunning: false };
+    const state = { config: structuredClone(initialConfig), sessions: structuredClone(initialSessions), projects: initialProjects ? structuredClone(initialProjects) : undefined, engineRunning: false };
     const callbacks = new Map<number, (message: unknown) => void>();
     let nextCallback = 1;
     Object.defineProperty(window, 'isTauri', { value: true, configurable: true });
@@ -121,6 +121,9 @@ export async function installDesktopFixture(page: Page, options: FixtureOptions 
             return { running: true, source: 'test_fixture' };
           }
           case 'restore_deleted_file': return { restored: true, path: 'old.txt' };
+          case 'execute_tool':
+            if(request.name==='file_list')return {entries:[],offset:0,has_more:false};
+            throw new Error('Unmocked test tool: '+String(request.name));
           case 'load_session': return { events: [] };
           case 'host_status': return { running: false, status: 'not_started', source: 'test_fixture' };
           case 'host_stop': return { running: false, status: 'stopped', source: 'test_fixture' };

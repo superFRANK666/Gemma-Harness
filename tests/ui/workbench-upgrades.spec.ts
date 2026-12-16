@@ -112,10 +112,11 @@ test('sidebar collapse, session search reset on Escape, and session rename work 
   await expect(page.locator('.sidebar')).not.toHaveClass(/collapsed/);
 
   // Session search filters and clears on Escape
-  await page.getByRole('button', { name: /搜索会话/ }).click();
-  const search = page.getByRole('textbox', { name: '搜索会话', exact: true });
+  await page.getByRole('button', { name: /搜索与收藏/ }).click();
+  const search = page.getByRole('searchbox', { name: '搜索会话标题', exact: true });
   await search.fill('差异');
-  await expect(page.locator('.session-item')).toHaveCount(1);
+  await expect(page.locator('.find-row')).toHaveCount(1);
+  await expect(page.locator('.find-row')).toContainText('修复 Git 差异视图');
   await search.press('Escape');
   await expect(search).toHaveCount(0);
   await expect(page.locator('.session-item')).toHaveCount(2);
@@ -135,6 +136,7 @@ test('sidebar collapse, session search reset on Escape, and session rename work 
 test('inspector navigates directories back to root and guards unsaved editor close', async ({ page }) => {
   await installUpgradeFixture(page);
   await page.locator('.inspector-tabs').getByRole('button', { name: '文件', exact: true }).click();
+  await page.getByRole('button',{name:'刷新文件'}).click();
   await page.locator('.file-list').getByRole('button', { name: 'src', exact: true }).click();
   await expect(page.getByRole('button', { name: /返回上级/ })).toBeVisible();
   await page.locator('.file-list').getByRole('button', { name: 'src/App.tsx', exact: true }).click();
@@ -223,7 +225,7 @@ test('inspector diff tab parses git diff hunks and active conversation renders c
   await expect(page.locator('.code-block-header')).toContainText('ts');
   await expect(page.getByRole('button', { name: '复制代码', exact: true })).toBeVisible();
 
-  await page.locator('.inspector-tabs').getByRole('button', { name: '差异', exact: true }).click();
+  await page.locator('.inspector-tabs').getByRole('button', { name: 'Git 变更', exact: true }).click();
   await expect(page.locator('.diff-summary')).toContainText('1 个文件变更');
   await expect(page.locator('.diff-line.add')).toHaveCount(2);
   await expect(page.locator('.diff-line.del')).toHaveCount(1);

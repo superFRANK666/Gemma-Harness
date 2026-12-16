@@ -31,6 +31,7 @@ async function appearanceFixture(page: Page, appearance: AppearanceConfig = defa
         const request = args.request as Json;
         switch (request.action) {
           case 'snapshot': return structuredClone({ config, sessions, engine: { running: false }, platform: 'windows', arch: 'x86_64', dataDir: 'TEST_FIXTURE', activeSessions: stream ? ['appearance-session'] : [] });
+          case 'execute_tool': if(request.name==='file_list') return {entries:[]}; throw new Error('Unexpected tool '+request.name);
           case 'save_appearance': config = { ...config, appearance: structuredClone(request.appearance) as typeof config.appearance }; localStorage.setItem(storageKey, JSON.stringify(config)); return structuredClone(config);
           case 'save_settings': config = structuredClone(request.config) as typeof config; localStorage.setItem(storageKey, JSON.stringify(config)); return structuredClone(config);
           case 'create_session': { const session = { id: 'appearance-session', title: 'TEST_FIXTURE appearance task', workspace: config.workspace, deviceId: config.deviceId, connectionId: config.selectedConnectionId, createdAt: '2026-11-09', updatedAt: '2026-11-09' }; sessions.push(session); return session; }

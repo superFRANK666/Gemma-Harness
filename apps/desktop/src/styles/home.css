@@ -1,0 +1,203 @@
+/* Welcome View */
+.conversation-scroll:has(> .welcome) {
+  display: flex;
+  flex-direction: column;
+}
+.welcome {
+  width: 100%;
+  flex: none;
+  max-width: 690px;
+  padding: 56px 42px 24px;
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.welcome-emblem {
+  width: 67px;
+  height: 67px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(140deg, var(--surface-raised), var(--surface));
+  border: 1px solid var(--line-strong);
+  border-radius: 18px;
+  margin-bottom: 28px;
+  box-shadow: 0 10px 35px var(--shadow);
+}
+
+.eyebrow {
+  font-size: calc(10px * var(--ui-font-scale));
+  color: var(--muted);
+  letter-spacing: 2.4px;
+  font-weight: 550;
+  margin-bottom: 14px;
+}
+
+.welcome h1 {
+  font-size: calc(42px * var(--ui-font-scale));
+  letter-spacing: -1.8px;
+  line-height: 1.32;
+  font-weight: 560;
+  margin: 0;
+  color: var(--white);
+}
+
+.welcome-description {
+  color: var(--muted);
+  font-size: calc(12.5px * var(--ui-font-scale));
+  line-height: 1.85;
+  margin: 18px 0 22px;
+}
+
+.first-run {
+  width: fit-content;
+  max-width: 100%;
+  align-items: center;
+  text-align: center;
+  padding-block: 26px 40px;
+}
+.setup-path {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 4px 0 26px;
+}
+.setup-path button {
+  display: flex;
+  gap: 13px;
+  align-items: center;
+  border-radius: 10px;
+  padding: 16px 18px;
+  min-width: 190px;
+  font-size: 1rem;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  color: var(--text);
+}
+.setup-path button:first-child {
+  background: var(--accent-dark);
+  border-color: var(--accent-muted);
+  color: var(--accent);
+}
+.setup-path button:hover {
+  border-color: var(--accent);
+  color: var(--white);
+}
+.setup-path button span {
+  flex: 1;
+  text-align: left;
+}
+.project-home h1 {
+  font-size: clamp(26px, 2.5vw, 38px);
+  letter-spacing: -0.04em;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.home-kicker {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--accent);
+  font-size: 0.9rem;
+  margin-bottom: 12px;
+}
+.project-home h2 {
+  font-size: 0.9rem;
+  font-weight: 550;
+  color: var(--muted);
+  margin: 5px 0 12px;
+}
+.continue-project {
+  width: 100%;
+  min-width: 0;
+}
+.continue-project button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  padding: 11px 8px;
+  border-top: 1px solid var(--line);
+  text-align: left;
+}
+.continue-project button:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+.continue-project span {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.continue-project time {
+  font-size: 0.85rem;
+}
+.starter-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  width: 100%;
+  margin-bottom: 20px;
+}
+
+.starter-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  position: relative;
+  text-align: left;
+  border: 1px solid var(--line);
+  background: linear-gradient(140deg, var(--surface), var(--surface-low));
+  border-radius: 10px;
+  padding: 18px 17px 16px;
+  min-height: 120px;
+}
+
+.starter-card:hover {
+  background: var(--surface-raised);
+  border-color: var(--line-strong);
+  transform: translateY(-1px);
+}
+
+.starter-icon {
+  color: var(--text-secondary);
+  margin-bottom: 13px;
+}
+
+.starter-card strong {
+  font-size: calc(12.5px * var(--ui-font-scale));
+  font-weight: 550;
+  color: var(--text);
+  margin-bottom: 6px;
+}
+
+.starter-card small {
+  font-size: calc(11px * var(--ui-font-scale));
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.starter-card > svg {
+  position: absolute;
+  right: 14px;
+  top: 18px;
+  color: var(--muted);
+}
+
+.local-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: calc(10.5px * var(--ui-font-scale));
+  color: var(--faint);
+  margin-top: 2px;
+}

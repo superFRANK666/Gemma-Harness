@@ -500,6 +500,26 @@ mod tests {
     }
 
     #[test]
+    fn message_quote_is_unicode_safe_and_bounded() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let store = Store::open(&dir.path().join("harness.sqlite"))?;
+        store.create_session(&project_test_session("a", "/docs", "local"))?;
+        let message = serde_json::json!({
+            "role": "assistant",
+            "content": "🧭".repeat(8001),
+            "reasoning_content": "private",
+        });
+        let seq = store.append("a", "message", &message)?;
+        let quote = store.message_quote("a", seq)?;
+        assert_eq!(quote["text"], "🧭".repeat(8000));
+        assert_eq!(quote["truncated"], true);
+        assert_eq!(quote.as_object().unwrap().len(), 2);
+        store.delete_session("a")?;
+        assert!(store.message_quote("a", seq).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn message_library_is_scoped_literal_and_private() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("harness.sqlite");
@@ -549,6 +569,12 @@ mod tests {
         ] {
             assert!(find(bad).is_err());
         }
+        assert!(store.message_quote("a", tool).is_err());
+        assert!(store.message_quote("b", user).is_err());
+        assert_eq!(
+            store.message_quote("a", user)?,
+            serde_json::json!({"text":"收藏一条\n真实内容","truncated":false})
+        );
         assert!(store.set_bookmark("a", tool, true).is_err());
         assert!(store.set_bookmark("b", user, true).is_err());
         let previous = store.session("a")?.updated_at;

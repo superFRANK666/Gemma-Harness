@@ -178,23 +178,35 @@ pub(crate) fn search(path: &Path, search: Search) -> Result<Value> {
     Ok(json!({"items":items,"nextBeforeSeq":next,"scanned":scanned}))
 }
 
+fn display_text(db: &Connection, session: &str, seq: i64) -> Result<String> {
+    let raw: String = db
+        .query_row(
+            "SELECT payload FROM events WHERE seq=?1 AND session_id=?2 AND kind='message'",
+            params![seq, session],
+            |row| row.get(0),
+        )
+        .optional()?
+        .context("消息不存在或已删除")?;
+
+    serde_json::from_str::<DisplayMessage>(&raw)?
+        .text()
+        .context("只能引用或收藏用户或模型的正文消息")
+}
+
 impl Store {
+    pub(crate) fn message_quote(&self, session: &str, seq: i64) -> Result<Value> {
+        // Resolve the exact event again. Search hits can outlive a deleted conversation.
+        let mut text = display_text(&self.db.lock().unwrap(), session, seq)?;
+        let boundary = text.char_indices().nth(8000);
+        if let Some((index, _)) = boundary {
+            text.truncate(index);
+        }
+        Ok(json!({"text":text,"truncated":boundary.is_some()}))
+    }
+
     pub(crate) fn set_bookmark(&self, session: &str, seq: i64, bookmarked: bool) -> Result<()> {
         let db = self.db.lock().unwrap();
-        let raw: String = db
-            .query_row(
-                "SELECT payload FROM events WHERE seq=?1 AND session_id=?2 AND kind='message'",
-                params![seq, session],
-                |row| row.get(0),
-            )
-            .optional()?
-            .context("消息不存在或已删除")?;
-        if serde_json::from_str::<DisplayMessage>(&raw)?
-            .text()
-            .is_none()
-        {
-            bail!("只能收藏用户或模型的正文消息")
-        }
+        display_text(&db, session, seq)?;
         if bookmarked {
             db.execute(
                 "INSERT OR IGNORE INTO message_bookmarks(event_seq) VALUES(?1)",

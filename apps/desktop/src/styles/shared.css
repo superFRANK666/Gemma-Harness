@@ -1,0 +1,116 @@
+/* Toast & Animations */
+.toast {
+  position: fixed;
+  z-index: 40;
+  bottom: 48px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(700px, 90vw);
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  border: 1px solid var(--warning-line);
+  background: var(--warning-bg);
+  color: var(--warning);
+  border-radius: 9px;
+  padding: 12px 15px;
+  box-shadow: 0 8px 30px var(--shadow);
+  font-size: calc(11.5px * var(--ui-font-scale));
+  line-height: 1.6;
+  animation: appear 0.2s;
+}
+
+.toast > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--warning);
+}
+
+.toast > span {
+  flex: 1;
+  max-height: 170px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+.toast > button {
+  color: var(--warning);
+  display: flex;
+  margin-top: 1px;
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+    translate: 0 5px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+/* Accent Highlights */
+.new-chat,
+.icon-button.active,
+.project-item.selected,
+.session-item.selected,
+.settings-sidebar nav button.selected,
+.connection-tabs button.selected {
+  background: var(--accent-dark);
+  color: var(--accent);
+  border-color: var(--accent-muted);
+}
+
+.new-chat:hover {
+  background: var(--accent-dark);
+  border-color: var(--accent-muted);
+  color: var(--accent);
+}
+
+.toggle.on,
+.status-dot.configured,
+.context-track > i,
+.inspector-tabs button.selected:after {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+input[type='radio'],
+input[type='checkbox'] {
+  accent-color: var(--accent);
+}
+
+input:focus,
+textarea:focus,
+select:focus,
+.composer:focus-within {
+  border-color: var(--accent-muted);
+}
+
+pre,
+code,
+.file-editor textarea,
+.terminal-panel input,
+.inspection-content,
+.field textarea,
+.invitation textarea,
+.tool-card summary strong {
+  font-family: var(--font-code);
+}

@@ -1,6 +1,19 @@
+import { useListMenu } from '../utils/useListMenu';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { ClipboardEvent, DragEvent, RefObject } from 'react';
-import { ArrowDown, ArrowUp, Code2, ImagePlus, Loader2, Plus, Square, X } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  FileCode2,
+  MessagesSquare,
+  Quote,
+  ShieldCheck,
+  ImagePlus,
+  Loader2,
+  Plus,
+  Square,
+  X,
+} from 'lucide-react';
 import type { ImageAttachment } from '../types';
 import { basename, formatBytes } from '../utils/sessionEvents';
 import { QueueElapsed } from './PerformancePanel';
@@ -20,7 +33,7 @@ export default function Composer({
   onInputChange,
   onAddImages,
   onRemoveAttachment,
-  onSelectWorkspace,
+  onContext,
   onSend,
   onStop,
   onJumpLatest,
@@ -39,11 +52,17 @@ export default function Composer({
   onInputChange: (value: string) => void;
   onAddImages: (files: File[]) => Promise<void>;
   onRemoveAttachment: (index: number) => void;
-  onSelectWorkspace: () => void;
+  onContext: (kind: 'file' | 'selection' | 'quote') => void;
   onSend: () => Promise<void>;
   onStop: () => Promise<void>;
   onJumpLatest: () => void;
 }) {
+  const { root, menu, setMenu } = useListMenu();
+  function choose(kind: 'image' | 'file' | 'selection' | 'quote') {
+    setMenu(null);
+    if (kind === 'image') imageInputRef.current?.click();
+    else onContext(kind);
+  }
   const imageInputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
 
@@ -110,6 +129,7 @@ export default function Composer({
           <textarea
             ref={inputRef}
             aria-label="消息"
+            title="Enter 发送，Shift + Enter 换行"
             placeholder={
               workspace
                 ? `向 Gemma 描述任务，工作目录：${basename(workspace)}…`
@@ -147,19 +167,42 @@ export default function Composer({
             </div>
           )}
           <div className="composer-toolbar">
-            <div className="composer-actions">
-              <button type="button" onClick={onSelectWorkspace}>
-                <Plus size={16} />
-                <span>项目上下文</span>
-              </button>
+            <div className="composer-actions" ref={root}>
               <button
                 type="button"
-                disabled={running}
-                onClick={() => imageInputRef.current?.click()}
+                disabled={running || projectBusy}
+                onClick={() => setMenu(menu ? null : 'add')}
+                aria-expanded={!!menu}
+                aria-controls={menu ? 'add-context' : undefined}
               >
-                <ImagePlus size={15} />
-                <span>添加图片</span>
+                <Plus size={16} /> 添加上下文
               </button>
+              {menu && (
+                <div className="context-options" id="add-context" role="group" aria-label="添加上下文">
+                  <button
+                    type="button"
+                    disabled={!workspace}
+                    title={!workspace ? '请先打开项目' : undefined}
+                    onClick={() => choose('file')}
+                  >
+                    <FileCode2 size={15} /> 引用项目文件
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!workspace}
+                    title="在文件编辑器内选取代码后引用"
+                    onClick={() => choose('selection')}
+                  >
+                    <Quote size={15} /> 引用代码选区
+                  </button>
+                  <button type="button" onClick={() => choose('image')}>
+                    <ImagePlus size={15} /> 添加图片
+                  </button>
+                  <button type="button" onClick={() => choose('quote')}>
+                    <MessagesSquare size={15} /> 引用历史消息
+                  </button>
+                </div>
+              )}
               <input
                 ref={imageInputRef}
                 type="file"
@@ -179,7 +222,8 @@ export default function Composer({
                 {running && <Loader2 size={11} className="spin" />}
                 {status === '就绪' ? (
                   <>
-                    <Code2 size={13} /> {modelReadOnly ? '只读分析' : '编程与电脑操作'}
+                    {modelReadOnly && <ShieldCheck size={13} />}
+                    {modelReadOnly ? '只读分析' : ''}
                   </>
                 ) : (
                   <>

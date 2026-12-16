@@ -1,106 +1,174 @@
-import { ArrowUpRight, Check, Code2, Globe2, ShieldCheck } from 'lucide-react';
+import { useMemo } from 'react';
+import { ArrowRight, Code2, Cpu, FolderOpen, Globe2, History, Plus, ShieldCheck } from 'lucide-react';
 import { Mark } from './Mark';
+import type { Session } from '../types';
 
 const starterCards = [
   {
-    icon: <Code2 size={19} />,
-    title: '理解与修改代码',
-    sub: '检查项目、编辑文件、运行测试',
+    icon: Code2,
+    title: '梳理项目结构',
+    sub: '了解架构与改进方向',
     prompt: '请先检查这个项目的结构和说明，概括当前架构，再给出最值得改进的地方。',
   },
   {
-    icon: <Globe2 size={19} />,
-    title: '操作浏览器与桌面',
-    sub: '观察界面、执行动作、验证结果',
+    icon: Globe2,
+    title: '检查电脑操作能力',
+    sub: '核对浏览器和桌面权限',
     prompt: '请检查当前设备的 Computer Use 能力和权限，先观察状态，暂时不要执行点击。',
   },
 ];
 
 const analysisCards = [
   {
-    icon: <Code2 size={19} />,
+    icon: Code2,
     title: '梳理项目结构',
-    sub: '找出启动入口和关键模块',
+    sub: '定位入口和关键模块',
     prompt: '请只读检查项目，梳理入口、模块关系和数据流，并列出对应文件位置。',
   },
   {
-    icon: <ShieldCheck size={19} />,
+    icon: ShieldCheck,
     title: '审查代码质量',
-    sub: '定位边界条件和测试缺口',
-    prompt: '请只读检查项目中的异常处理和测试覆盖，按影响列出问题、相关文件和待验证的判断。',
+    sub: '检查边界条件和测试覆盖',
+    prompt: '请只读检查项目，列出代码质量风险、文件位置和需要验证的问题。',
   },
 ];
+
+interface Props {
+  modelReadOnly: boolean;
+  modelConfigured: boolean;
+  workspaceName: string;
+  workspace: string;
+  deviceId: string;
+  remoteDefault: boolean;
+  sessions: Session[];
+  current: Session | null;
+  onOpenSession: (session: Session) => void;
+  onOpenModels: () => void;
+  onSelectWorkspace: () => void;
+  onChoosePrompt: (prompt: string) => void;
+}
 
 export default function WelcomeView({
   modelReadOnly,
   modelConfigured,
-  workspaceConfigured,
+  workspaceName,
+  workspace,
+  deviceId,
+  remoteDefault,
+  sessions,
+  current,
+  onOpenSession,
   onOpenModels,
   onSelectWorkspace,
   onChoosePrompt,
-}: {
-  modelConfigured: boolean;
-  modelReadOnly: boolean;
-  workspaceConfigured: boolean;
-  onOpenModels: () => void;
-  onSelectWorkspace: () => void;
-  onChoosePrompt: (prompt: string) => void;
-}) {
+}: Props) {
+  const recent = useMemo(() => {
+    const matches: Session[] = [];
+    if (!current && workspace)
+      for (const item of sessions) {
+        if (item.workspace === workspace && item.deviceId === deviceId) matches.push(item);
+        if (matches.length === 2) break;
+      }
+    return matches;
+  }, [current, workspace, deviceId, sessions]);
+  if (current)
+    return (
+      <div className="welcome project-home">
+        <p className="eyebrow">历史会话</p>
+        <h1>{current.title}</h1>
+        <p className="welcome-description">
+          这条会话尚无消息。{!modelConfigured ? '原来的模型连接不可用，请检查设置。' : '可以从下方输入任务。'}
+        </p>
+      </div>
+    );
+  const ready = modelConfigured && !!workspace;
+  if (!ready)
+    return (
+      <div className="welcome first-run">
+        <div className="welcome-emblem">
+          <Mark />
+        </div>
+        <h1>{workspace ? '为项目选择模型' : modelConfigured ? '打开一个项目' : '开始使用 Harness'}</h1>
+        <p className="welcome-description">
+          {!modelConfigured && !workspace
+            ? '连接推理服务，选择要工作的项目目录。'
+            : workspace
+              ? '选择本地模型或连接已有服务，即可开始会话。'
+              : remoteDefault
+                ? '选择远端执行设备共享的目录。'
+                : '选择工作目录，或从侧栏继续最近的项目。'}
+        </p>
+        <div className="setup-path">
+          {!modelConfigured && (
+            <button type="button" onClick={onOpenModels}>
+              <Cpu size={18} />
+              <span>配置模型</span>
+              <ArrowRight size={16} />
+            </button>
+          )}
+          {!workspace && (
+            <button type="button" onClick={onSelectWorkspace}>
+              <FolderOpen size={18} />
+              <span>{remoteDefault ? '选择远端项目' : '选择项目'}</span>
+              <ArrowRight size={16} />
+            </button>
+          )}
+        </div>
+        <div className="local-note">
+          <ShieldCheck size={14} />
+          会话保存在本机，发送的内容由所选模型处理。
+        </div>
+      </div>
+    );
+
   return (
-    <div className="welcome">
-      <div className="welcome-emblem">
-        <Mark />
+    <div className="welcome project-home">
+      <div className="home-kicker">
+        <FolderOpen size={16} />
+        当前项目
       </div>
-      <div className="eyebrow">YOUR MODEL. YOUR WORKSPACE.</div>
-      <h1>
-        让本地模型，
-        <br />
-        <span>真正开始工作。</span>
-      </h1>
+      <h1 title={workspace}>{workspaceName || workspace}</h1>
       <p className="welcome-description">
-        {modelReadOnly ? '模型可以查看项目文件、检索会话和记录任务。' : '为 Gemma 构建的编程与电脑操作工作台。'}
-        <br />
-        {modelReadOnly ? '手动操作仍可用，读取的内容可能发送给所选模型。' : '连接你的模型，把想法交给工具。'}
+        {modelReadOnly
+          ? '模型只读，可检索文件和会话。手动编辑与终端仍可用。'
+          : '描述任务，或选择下方示例插入草稿。'}
       </p>
-      <div className="setup-path">
-        <button
-          type="button"
-          className={modelConfigured ? 'done' : ''}
-          onClick={onOpenModels}
-        >
-          <span>{modelConfigured ? <Check size={12} /> : '1'}</span>
-          配置模型
-          <ArrowUpRight size={14} />
-        </button>
-        <i aria-hidden="true" />
-        <button
-          type="button"
-          className={workspaceConfigured ? 'done' : ''}
-          onClick={onSelectWorkspace}
-        >
-          <span>{workspaceConfigured ? <Check size={12} /> : '2'}</span>
-          选择项目
-          <ArrowUpRight size={14} />
-        </button>
-      </div>
+      <h2>示例任务</h2>
       <div className="starter-grid">
-        {(modelReadOnly ? analysisCards : starterCards).map(card => (
+        {(modelReadOnly ? analysisCards : starterCards).map(({ icon: Icon, title, sub, prompt }) => (
           <button
             type="button"
             className="starter-card"
-            key={card.title}
-            onClick={() => onChoosePrompt(card.prompt)}
+            key={title}
+            title={'插入示例 · ' + prompt}
+            onClick={() => onChoosePrompt(prompt)}
           >
-            <span className="starter-icon">{card.icon}</span>
-            <strong>{card.title}</strong>
-            <small>{card.sub}</small>
-            <ArrowUpRight size={15} />
+            <span className="starter-icon">
+              <Icon size={19} />
+            </span>
+            <strong>{title}</strong>
+            <small>{sub}</small>
+            <Plus size={15} aria-hidden="true" />
           </button>
         ))}
       </div>
-      <div className="local-note">
-        <ShieldCheck size={13} /> 本地保存会话 · 自主选择推理与执行位置
-      </div>
+      {recent.length > 0 && (
+        <section className="continue-project">
+          <h2>继续此项目</h2>
+          {recent.map(item => (
+            <button
+              type="button"
+              key={item.id}
+              onClick={() => onOpenSession(item)}
+              aria-label={'继续会话 ' + item.title}
+            >
+              <History size={14} />
+              <span>{item.title}</span>
+              <time>{item.updatedAt.slice(0, 10)}</time>
+            </button>
+          ))}
+        </section>
+      )}
     </div>
   );
 }

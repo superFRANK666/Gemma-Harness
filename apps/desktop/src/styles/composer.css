@@ -1,0 +1,235 @@
+/* Composer */
+.composer-dock {
+  position: relative;
+  width: 100%;
+}
+
+.composer-area {
+  padding: 14px 32px 13px;
+  max-width: 990px;
+  width: 100%;
+  margin: auto;
+}
+
+.composer {
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  box-shadow: 0 5px 20px var(--shadow);
+  transition:
+    border-color 0.14s,
+    box-shadow 0.14s;
+}
+
+.composer:focus-within {
+  border-color: var(--accent-muted);
+  box-shadow: 0 0 0 1px var(--focus-ring);
+}
+
+.composer.is-running {
+  border-color: var(--accent-muted);
+}
+
+.composer.is-dragging {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+.composer textarea {
+  display: block;
+  width: 100%;
+  min-height: 82px;
+  max-height: 220px;
+  background: none;
+  color: var(--text);
+  font-size: calc(12.5px * var(--ui-font-scale));
+  line-height: 1.75;
+  padding: 15px 17px 8px;
+  border: 0;
+}
+
+.composer textarea::placeholder {
+  color: var(--muted);
+}
+
+.composer-attachments {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 4px 14px 6px;
+}
+
+.attachment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 240px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-low);
+  border-radius: 8px;
+  padding: 4px 8px 4px 4px;
+  font-size: calc(10.5px * var(--ui-font-scale));
+  color: var(--text-secondary);
+}
+
+.attachment-thumb {
+  width: 28px;
+  height: 28px;
+  border-radius: 5px;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid var(--line);
+}
+
+.attachment-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.attachment-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attachment-meta small {
+  font-size: calc(9.5px * var(--ui-font-scale));
+  color: var(--faint);
+}
+
+.attachment-chip button {
+  display: flex;
+  color: var(--muted);
+  margin-left: 2px;
+}
+
+.composer-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 12px 10px;
+}
+
+.composer-actions {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.composer-actions > button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: calc(10.5px * var(--ui-font-scale));
+  color: var(--muted);
+  padding: 5px 6px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+
+.composer-actions > button:hover:not(:disabled) {
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.composer-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.composer-meta > span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: calc(10.5px * var(--ui-font-scale));
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.send-button {
+  width: 30px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent);
+  border-radius: 7px;
+  color: var(--on-accent);
+  flex-shrink: 0;
+}
+
+.send-button:hover {
+  background: var(--accent-hover);
+  color: var(--on-accent);
+}
+
+.send-button:disabled {
+  opacity: 1;
+  background: var(--accent-dark);
+  color: var(--muted);
+}
+
+.send-button.stop {
+  background: var(--accent-muted);
+}
+
+.context-options {
+  position: absolute;
+  z-index: 10;
+  left: 0;
+  bottom: calc(100% + 9px);
+  min-width: 190px;
+  padding: 5px;
+  display: grid;
+  gap: 2px;
+  background: var(--surface-low);
+  color: var(--text);
+  border: 1px solid var(--line-strong);
+  border-radius: 11px;
+  box-shadow: 0 12px 40px var(--shadow);
+}
+.context-options button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.95rem;
+  padding: 10px 12px;
+  text-align: left;
+  border-radius: 7px;
+}
+.context-options button:hover:not(:disabled),
+.composer-actions button[aria-expanded='true'] {
+  background: var(--accent-dark);
+  color: var(--accent);
+}
+.context-options svg {
+  color: var(--muted);
+}
+/* Jump to Latest */
+.jump-latest {
+  position: absolute;
+  right: 34px;
+  bottom: calc(100% + 6px);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 16px;
+  background: var(--surface-raised);
+  border: 1px solid var(--accent-muted);
+  box-shadow: 0 5px 15px var(--shadow);
+  color: var(--text);
+  font-size: calc(11px * var(--ui-font-scale));
+  z-index: 4;
+}
+
+.jump-latest:hover {
+  background: var(--accent-dark);
+  color: var(--accent);
+}

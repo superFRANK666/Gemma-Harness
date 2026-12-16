@@ -808,6 +808,10 @@ impl Harness {
                 })
                 .await?
             }
+            "message_quote" => self.store.message_quote(
+                required(&request, "sessionId")?,
+                request["seq"].as_i64().context("缺少消息序号")?,
+            ),
             "set_message_bookmark" => {
                 self.store.set_bookmark(
                     required(&request, "sessionId")?,

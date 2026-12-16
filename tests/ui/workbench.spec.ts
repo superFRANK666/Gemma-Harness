@@ -2,7 +2,7 @@ import { test, expect, baseConfig, installDesktopFixture, ipcCalls, nativeDiscov
 
 test('browser preview shows an honest disconnected empty state', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('让本地模型');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('开始使用 Harness');
   await expect(page.getByText('桌面界面预览', { exact: false })).toBeVisible();
   await expect(page.getByText('模型未配置', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '发送', exact: true })).toBeDisabled();
@@ -10,7 +10,7 @@ test('browser preview shows an honest disconnected empty state', async ({ page }
   await expect(page.locator('.project-item')).toHaveCount(0);
   await expect(page.locator('.session-list')).toBeEmpty();
   await expect(page.locator('.composer-area')).not.toContainText(/就绪|Enter|换行/);
-  await expect(page.locator('.composer-status')).toHaveText('编程与电脑操作');
+  await expect(page.locator('.composer-status')).toBeEmpty();
   await screenshot(page, 'workbench');
   await page.getByRole('textbox', { name: '消息', exact: true }).fill('这是一条预览测试消息');
   await page.getByRole('button', { name: '发送', exact: true }).click();
@@ -145,8 +145,9 @@ test('remote inference and remote execution settings save as separate selections
   expect(savedConfig.workspace).toBe('C:\\Projects\\Harness');
   expect(savedConfig.connections[0].baseUrl).toBe('http://192.168.1.30:1234/v1');
   expect(savedConfig.connections[0].protocol).toBe('responses');
-  expect((await ipcCalls(page)).some(call => (call.args.request as { action?: string })?.action === 'execute_tool')).toBe(false);
-  await expect(page.getByText('已配置模型', { exact: true })).toBeVisible();
+  const initialTools=(await ipcCalls(page)).map(call=>call.args.request as { action?:string;name?:string }|undefined).filter(r=>r?.action==='execute_tool');
+  expect(initialTools.map(r=>r?.name)).toEqual(['file_list','file_list']);
+  await expect(page.locator('.statusbar-connection')).toContainText('gemma-heretic-i1');
   await expect(page.getByText('模型已连接', { exact: true })).toHaveCount(0);
   await screenshot(page, 'remote-workbench');
 });
@@ -300,7 +301,7 @@ test('restarting the managed engine drops stale model settings and oversized out
   await page.getByRole('button', { name: /设置与连接/ }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: '内置 llama.cpp' }).click();
-  await dialog.getByRole('button', { name: '启动推理', exact: true }).click();
+  await dialog.getByRole('button', { name: '保存并启动推理', exact: true }).click();
   await expect(dialog.locator('.diagnostic-report')).toContainText('test_fixture');
   await dialog.getByRole('button', { name: '保存设置', exact: true }).click();
   const saved = (await ipcCalls(page)).filter(call => (call.args.request as { action?: string })?.action === 'save_settings').at(-1);
@@ -320,7 +321,7 @@ test('managed engine passes an explicitly selected chat template', async ({ page
   await dialog.getByRole('button', { name: /加载本地模型/ }).click();
   await dialog.getByText('本地运行高级设置').click();
   await dialog.getByRole('textbox', { name: /自定义聊天模板 · 可选/ }).fill('/fixture/gemma4.jinja');
-  await dialog.getByRole('button', { name: '启动推理', exact: true }).click();
+  await dialog.getByRole('button', { name: '保存并启动推理', exact: true }).click();
   await expect.poll(async () => (await ipcCalls(page)).some(call => (call.args.request as { action?: string })?.action === 'engine_start')).toBe(true);
   const start = (await ipcCalls(page)).find(call => (call.args.request as { action?: string })?.action === 'engine_start');
   expect((start?.args.request as { config: { chatTemplatePath: string } }).config.chatTemplatePath).toBe('/fixture/gemma4.jinja');

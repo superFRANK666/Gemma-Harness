@@ -97,6 +97,8 @@ async function bindingFixture(page: Page, initialWorkspace = workspaceA, history
       return result;
     };
   }, { initialConfig: config, a: workspaceA, b: workspaceB, includeHistory: history });
+  // The first directory is loaded on mount before the delayed-IPC test wrapper is attached.
+  await page.getByRole('button',{name:'刷新文件'}).click();
 }
 
 async function changeBinding(page: Page, workspace: string, deviceId?: string) {
@@ -154,6 +156,7 @@ test('switching devices at the same path clears the editor, observation and imag
   await openFile(page, 'LOCAL A original\n');
   await page.getByRole('textbox', { name: '文件编辑器', exact: true }).fill('UNSAVED LOCAL A');
   await page.locator('.inspector-tabs').getByRole('button', { name: '电脑', exact: true }).click();
+  await page.getByRole('button',{name:'观测',exact:true}).click();
   await expect(page.locator('.inspection-content')).toContainText(`OBSERVATION local|${workspaceA}`);
   await page.getByRole('button', { name: '截图', exact: true }).click();
   await expect(page.getByRole('img', { name: '当前执行设备的真实截图', exact: true })).toBeVisible();
@@ -165,6 +168,7 @@ test('switching devices at the same path clears the editor, observation and imag
   await openFile(page, 'REMOTE A original\n');
   expect(await writes(page)).toEqual([]);
   await page.locator('.inspector-tabs').getByRole('button', { name: '电脑', exact: true }).click();
+  await page.getByRole('button',{name:'观测',exact:true}).click();
   await expect(page.locator('.inspection-content')).toContainText(`OBSERVATION remote-fixture|${workspaceA}`);
   await expect(page.getByRole('img', { name: '当前执行设备的真实截图', exact: true })).toHaveCount(0);
 });

@@ -1,0 +1,229 @@
+/* Theme tokens are shared by the workbench, dialogs, terminal and extensions. */
+:root {
+  color-scheme: dark;
+  --bg: #171918;
+  --sidebar: #111412;
+  --surface-low: #161d13;
+  --surface: #20271c;
+  --surface-raised: #293324;
+  --code-bg: #11180e;
+  --line: #303c29;
+  --line-strong: #465a37;
+  --text: #e3e5e0;
+  --text-secondary: #bac9ad;
+  --muted: #93a485;
+  --faint: #829276;
+  --white: #f0f3eb;
+  --accent: #c7d9aa;
+  --accent-muted: #8faa74;
+  --accent-dark: #34472a;
+  --accent-hover: #d8e9bf;
+  --on-accent: #203015;
+  --danger: #e0aa91;
+  --danger-bg: #36211c;
+  --warning: #d8b874;
+  --warning-bg: #302c1f;
+  --warning-line: #7c704a;
+  --success: #a8c98a;
+  --success-bg: #23331d;
+  --diff-add-bg: #1a2d1b;
+  --diff-add-text: #b8dca8;
+  --diff-del-bg: #341f1c;
+  --diff-del-text: #eab0a0;
+  --overlay: #080c08aa;
+  --shadow: #00000044;
+  --focus-ring: #a3c37e26;
+  --radius: 10px;
+  --font-ui: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-code: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+  --ui-font-size: 13px;
+  --ui-font-scale: 1;
+  --code-font-size: 12px;
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-border: var(--line);
+  --color-text: var(--text);
+  --color-text-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-danger: var(--danger);
+  font-family: var(--font-ui);
+  font-size: var(--ui-font-size);
+  color: var(--text);
+  background: var(--bg);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f5f7f2;
+  --sidebar: #e9eee5;
+  --surface-low: #eef2e9;
+  --surface: #ffffff;
+  --surface-raised: #e2eadb;
+  --code-bg: #f8faf5;
+  --line: #d1dac9;
+  --line-strong: #b4c4a7;
+  --text: #273320;
+  --text-secondary: #45573a;
+  --muted: #566a4a;
+  --faint: #627457;
+  --white: #1a2915;
+  --accent: #3f662e;
+  --accent-muted: #6a8555;
+  --accent-dark: #dfead4;
+  --accent-hover: #315223;
+  --on-accent: #ffffff;
+  --danger: #a44032;
+  --danger-bg: #fcebe8;
+  --warning: #80601d;
+  --warning-bg: #fff6dc;
+  --warning-line: #d9bf80;
+  --success: #2f5c23;
+  --success-bg: #e7f2df;
+  --diff-add-bg: #e8f5e3;
+  --diff-add-text: #214e1d;
+  --diff-del-bg: #fbeae7;
+  --diff-del-text: #8b2e21;
+  --overlay: #28332055;
+  --shadow: #24321b1f;
+  --focus-ring: #557b3226;
+}
+
+:root[data-accent='blue'] {
+  --accent: #a9cdf5;
+  --accent-muted: #80a9d5;
+  --accent-dark: #263d56;
+  --accent-hover: #c5e0ff;
+  --on-accent: #142c43;
+  --focus-ring: #7ab5f32b;
+}
+
+:root[data-accent='violet'] {
+  --accent: #ccb8f2;
+  --accent-muted: #ac91d8;
+  --accent-dark: #413052;
+  --accent-hover: #e0d1ff;
+  --on-accent: #2e1c44;
+  --focus-ring: #ba9ae82b;
+}
+
+:root[data-accent='amber'] {
+  --accent: #e7c88a;
+  --accent-muted: #c5a15e;
+  --accent-dark: #493c25;
+  --accent-hover: #f6dca7;
+  --on-accent: #392a12;
+  --focus-ring: #e4bc6c2b;
+}
+
+:root[data-theme='light'][data-accent='blue'] {
+  --accent: #235b96;
+  --accent-muted: #527fae;
+  --accent-dark: #dfebf8;
+  --accent-hover: #164675;
+  --on-accent: #fff;
+}
+
+:root[data-theme='light'][data-accent='violet'] {
+  --accent: #70479d;
+  --accent-muted: #9271b5;
+  --accent-dark: #eee4f8;
+  --accent-hover: #573280;
+  --on-accent: #fff;
+}
+
+:root[data-theme='light'][data-accent='amber'] {
+  --accent: #805b18;
+  --accent-muted: #a17c36;
+  --accent-dark: #f4ead1;
+  --accent-hover: #62420c;
+  --on-accent: #fff;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button {
+  color: inherit;
+  cursor: pointer;
+  border: 0;
+  background: none;
+  transition:
+    background 0.14s,
+    color 0.14s,
+    border-color 0.14s;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+button,
+a,
+input,
+textarea,
+select {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+input:focus,
+textarea:focus,
+select:focus {
+  outline: 0;
+  border-color: var(--accent-muted);
+}
+
+a {
+  color: var(--accent);
+}
+
+button:hover {
+  color: var(--white);
+}
+
+textarea {
+  resize: none;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--accent-dark);
+  border-radius: 8px;
+}
+
+::selection {
+  background: var(--accent-dark);
+  color: var(--white);
+}
+
+.app-shell {
+  display: flex;
+  height: 100dvh;
+  min-height: 600px;
+  overflow: hidden;
+}

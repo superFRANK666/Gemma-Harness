@@ -285,3 +285,15 @@ test('last channel chunk arrives after the command response and before the exit 
   await finish(page, { stdout: 'first\nlast\n', delayedText: 'last\n', exit_code: 2 });
   await expect(output).toHaveText('\n$ delayed\nfirst\nlast\n[命令退出，退出码：2]\n');
 });
+
+test('bursts of tiny terminal chunks retain order and flush before the final exit notice', async ({ page }) => {
+  const output = await terminalFixture(page);
+  await start(page, 'burst', 1);
+  const parts = Array.from({ length: 6000 }, (_, index) => '片段' + index + '✓\n');
+  await page.evaluate(chunks => {
+    const fixture = (window as unknown as { __TERMINAL_SCROLL_FIXTURE__: { emit: (text: string) => void } }).__TERMINAL_SCROLL_FIXTURE__;
+    chunks.forEach(text => fixture.emit(text));
+  }, parts);
+  await finish(page, { delayedText: '最后一行\n', exit_code: 2 });
+  expect(await output.textContent()).toBe('\n$ burst\n' + parts.join('') + '最后一行\n[命令退出，退出码：2]\n');
+});

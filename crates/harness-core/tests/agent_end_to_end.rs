@@ -2326,6 +2326,18 @@ async fn saved_event_ids_support_live_bookmarks_and_navigation() -> Result<()> {
         let seq = events.iter().find(|e| e["type"] == kind).unwrap()["seq"]
             .as_i64()
             .unwrap();
+        let quote = fixture
+            .harness
+            .command(json!({"action":"message_quote","sessionId":fixture.session_id,"seq":seq}))
+            .await?;
+        assert_eq!(
+            quote["text"],
+            if kind == "user_saved" {
+                "Remember me"
+            } else {
+                "A saved response"
+            }
+        );
         fixture.harness.command(json!({"action":"set_message_bookmark","sessionId":fixture.session_id,"seq":seq,"bookmarked":true})).await?;
         assert!(fixture.stored().await?["events"]
             .as_array()

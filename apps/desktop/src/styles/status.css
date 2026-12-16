@@ -1,0 +1,238 @@
+/* Statusbar */
+.statusbar {
+  height: 30px;
+  flex-shrink: 0;
+  border-top: 1px solid var(--line);
+  background: var(--surface-low);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 14px;
+  color: var(--muted);
+  font-size: calc(10.5px * var(--ui-font-scale));
+}
+
+.statusbar > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.statusbar button,
+.statusbar span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.statusbar button {
+  font-size: calc(10.5px * var(--ui-font-scale));
+  color: var(--text-secondary);
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.statusbar button.is-active {
+  background: var(--surface);
+  color: var(--accent);
+}
+
+.statusbar .statusbar-divider {
+  height: 11px;
+  width: 1px;
+  background: var(--line-strong);
+}
+
+.context-track {
+  width: 40px;
+  height: 4px;
+  background: var(--surface-raised);
+  display: inline-block !important;
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.context-track > i {
+  height: 100%;
+  background: var(--accent);
+  display: block;
+}
+
+.statusbar > div:first-child {
+  min-width: 0;
+  overflow: hidden;
+  gap: 6px;
+}
+.statusbar > div:last-child {
+  flex: none;
+}
+.statusbar button:hover {
+  background: var(--surface-raised);
+}
+.statusbar .status-device,
+.statusbar .statusbar-connection {
+  min-width: 0;
+  white-space: nowrap;
+}
+.statusbar .status-device svg {
+  flex: none;
+}
+.statusbar .status-device span,
+.statusbar .statusbar-connection span:last-child {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 21vw;
+}
+.statusbar .status-device span {
+  max-width: 15vw;
+}
+.statusbar > div:first-child > button:first-child {
+  flex: none;
+}
+.statusbar .update-trigger {
+  color: var(--accent);
+}
+/* Updates & Version */
+.update-anchor {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.statusbar .update-trigger {
+  white-space: nowrap;
+}
+
+.update-panel {
+  position: absolute;
+  right: 0;
+  bottom: 28px;
+  width: min(340px, 80vw);
+  padding: 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface-low);
+  box-shadow: 0 12px 35px var(--shadow);
+  color: var(--text);
+  font-size: calc(11.5px * var(--ui-font-scale));
+  z-index: 30;
+}
+
+.update-panel header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.update-panel header strong {
+  font-size: calc(12.5px * var(--ui-font-scale));
+}
+
+.update-panel p {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  line-height: 1.6;
+  margin: 12px 0;
+}
+
+.update-panel small {
+  display: block;
+  color: var(--text-secondary);
+  font-size: calc(10.5px * var(--ui-font-scale));
+  line-height: 1.7;
+}
+
+.update-panel .update-message {
+  color: var(--warning);
+  overflow-wrap: anywhere;
+  display: block;
+}
+
+.statusbar .update-panel > button {
+  font-size: calc(11px * var(--ui-font-scale));
+  margin-top: 12px;
+}
+
+.statusbar .update-panel > .primary-button {
+  color: var(--on-accent);
+}
+
+.version-control {
+  display: grid;
+  gap: 16px;
+  max-width: 640px;
+}
+
+.version-card {
+  padding: 20px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.version-card p {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+  font-size: calc(11.5px * var(--ui-font-scale));
+}
+
+.version-card .version-number {
+  font-size: calc(18px * var(--ui-font-scale));
+  font-weight: 600;
+  color: var(--text);
+  margin: 8px 0;
+}
+
+.version-card small {
+  display: block;
+  color: var(--muted);
+  font-size: calc(10.5px * var(--ui-font-scale));
+  line-height: 1.7;
+}
+
+.version-card button {
+  margin: 12px 8px 0 0;
+}
+
+.version-card .update-message {
+  display: block;
+  color: var(--warning);
+  overflow-wrap: anywhere;
+}
+
+.update-lock {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: var(--overlay);
+  color: var(--text);
+  font-size: calc(14px * var(--ui-font-scale));
+}
+
+.preview-banner {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  justify-content: center;
+  padding: 6px 12px;
+  font-size: calc(10.5px * var(--ui-font-scale));
+  background: var(--surface);
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--line-strong);
+}
+
+.preview-banner > span {
+  color: var(--muted);
+  margin-left: 7px;
+}
