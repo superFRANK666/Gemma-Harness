@@ -75,6 +75,13 @@ const gap = (output: Locator) => output.evaluate(element => element.scrollHeight
 const top = (output: Locator) => output.evaluate(element => element.scrollTop);
 const atBottom = async (output: Locator) => { await expect.poll(() => gap(output)).toBeLessThanOrEqual(1); };
 
+async function emitAndExpectBottom(page: Page, output: Locator, prefix: string, count = 80) {
+  await emit(page, lines(prefix, count));
+  // The previous frame may already be at the bottom while a batch is still queued.
+  await expect(output).toContainText(`${prefix} ${count - 1}`);
+  await atBottom(output);
+}
+
 test('clear empties the terminal without executing a shell command', async ({ page }) => {
   const output = await terminalFixture(page);
   await start(page, 'pwd', 1);
@@ -141,11 +148,9 @@ test('truncated terminal output keeps the available artifact paths', async ({ pa
 test('terminal follows live chunks, preserves reading history, and resumes near the bottom', async ({ page }) => {
   const output = await terminalFixture(page);
   await start(page, 'TEST_FIXTURE live output', 1);
-  await emit(page, lines('seed'));
+  await emitAndExpectBottom(page, output, 'seed');
   await expect.poll(() => output.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(200);
-  await atBottom(output);
-  await emit(page, lines('live chunk', 20));
-  await atBottom(output);
+  await emitAndExpectBottom(page, output, 'live chunk', 20);
 
   await output.hover(); await page.mouse.wheel(0, -320);
   await expect.poll(() => gap(output)).toBeGreaterThan(24);
@@ -159,8 +164,7 @@ test('terminal follows live chunks, preserves reading history, and resumes near 
   await page.mouse.wheel(0, -20);
   await expect.poll(() => gap(output)).toBeGreaterThan(0);
   expect(await gap(output)).toBeLessThanOrEqual(24);
-  await emit(page, lines('near bottom resumes', 10));
-  await atBottom(output);
+  await emitAndExpectBottom(page, output, 'near bottom resumes', 10);
   await finish(page);
   await atBottom(output);
 });
@@ -168,14 +172,14 @@ test('terminal follows live chunks, preserves reading history, and resumes near 
 test('a new manual command and reopening the terminal restore following', async ({ page }) => {
   const output = await terminalFixture(page);
   await start(page, 'TEST_FIXTURE first command', 1);
-  await emit(page, lines('first command output')); await atBottom(output);
+  await emitAndExpectBottom(page, output, 'first command output');
   await output.hover(); await page.mouse.wheel(0, -320);
   await expect.poll(() => gap(output)).toBeGreaterThan(24);
   await finish(page);
 
   await start(page, 'TEST_FIXTURE second command', 2);
   await atBottom(output);
-  await emit(page, lines('second command output', 30)); await atBottom(output);
+  await emitAndExpectBottom(page, output, 'second command output', 30);
   await output.hover(); await page.mouse.wheel(0, -320);
   await expect.poll(() => gap(output)).toBeGreaterThan(24);
   await page.getByRole('button', { name: '关闭终端', exact: true }).click();
