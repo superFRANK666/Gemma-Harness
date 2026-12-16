@@ -1,6 +1,6 @@
 {
   "name": "gemma-harness",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,6 +10,7 @@
     "desktop": "cd apps/desktop && tauri dev",
     "desktop:build": "node scripts/package-desktop.mjs",
     "test:ui": "playwright test",
+    "test:ui:webkit": "playwright test -c playwright.webkit.config.ts",
     "test:rust": "cargo test --workspace --exclude harness-desktop",
     "test:release": "node --test tests/release-assets.test.mjs tests/update-channel.test.mjs",
     "setup:workers": "node workers/build-native.mjs && npm --prefix workers/browser ci && node scripts/setup-workers.mjs"

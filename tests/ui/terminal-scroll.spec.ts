@@ -258,8 +258,9 @@ test('terminal disables autocorrect, reverses smart dashes, shows workspace, and
   await expect(output).toHaveText('\n$ ls\nCargo.toml\nsrc\n');
 });
 
-test('large terminal history keeps a bounded tail that can be copied and cleared', async ({ page, context }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+test('large terminal history keeps a bounded tail that can be copied and cleared', async ({ page, context, browserName }) => {
+  // A real user click grants clipboard writes on WebKit, which only exposes read permission.
+  await context.grantPermissions(browserName === 'webkit' ? ['clipboard-read'] : ['clipboard-read', 'clipboard-write']);
   const output = await terminalFixture(page);
   const copy = page.getByRole('button', { name: '复制终端输出' });
   await expect(copy).toBeDisabled();

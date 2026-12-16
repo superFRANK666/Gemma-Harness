@@ -126,17 +126,36 @@ test('install from settings waits for unsaved settings without redownloading', a
   await updateFixture(page, 'available');
   await page.getByRole('button', { name: /设置与连接/ }).click();
   const settings = page.getByRole('dialog', { name: '设置与连接' });
+  await page.setViewportSize({ width: 1480, height: 940 });
   await settings.getByLabel('模型 ID').fill('unsaved-model');
   await settings.getByRole('button', { name: '版本与控制' }).click();
   const updates = settings.getByRole('region', { name: '检查应用更新' });
   await updates.getByRole('button', { name: '检查更新', exact: true }).click();
   await updates.getByRole('button', { name: '下载并安装' }).click();
   await expect(updates).toContainText('请先保存或取消未完成的设置');
+  await expect(page.getByRole('region', { name: '应用更新', exact: true })).toBeHidden();
   expect(await calls(page)).toEqual(['plugin:updater|check', 'plugin:updater|download']);
   await settings.getByRole('button', { name: '取消', exact: true }).click();
   const panel = page.getByRole('region', { name: '应用更新' });
   await panel.getByRole('button', { name: '安装并重启' }).click();
   await expect.poll(() => calls(page)).toEqual(['plugin:updater|check', 'plugin:updater|download', 'prepare_app_update', 'plugin:updater|install', 'plugin:process|restart']);
+});
+
+test('a pending update stays available after search and settings dialogs close', async ({ page }) => {
+  await updateFixture(page, 'available');
+  const panel = page.getByRole('region', { name: '应用更新', exact: true });
+  await page.getByRole('button', { name: '检查更新', exact: true }).click();
+  await expect(panel).toContainText('0.3.2');
+  await page.getByRole('button', { name: /正文与收藏/ }).click();
+  await expect(panel).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeVisible();
+  await page.getByRole('button', { name: /设置与连接/ }).click();
+  await expect(panel).toBeHidden();
+  const settings = page.getByRole('dialog', { name: '设置与连接' });
+  await settings.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(panel).toContainText('0.3.2');
+  expect(await calls(page)).toEqual(['plugin:updater|check']);
 });
 
 test('a failed install releases the backend update guard', async ({ page }) => {

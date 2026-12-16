@@ -1007,8 +1007,8 @@ export default function App() {
     if (unfinished) {
       return `请先处理「${unfinished.session?.title || '新会话'}」中未提交的消息、图片或终端命令。`;
     }
-    if (projectDialog || sessionDialog || (settings && !fromSettings)) {
-      return '请先关闭设置或项目操作，再安装更新。';
+    if (projectDialog || sessionDialog || (settings && !fromSettings) || document.querySelector('dialog[open]')) {
+      return '请先关闭打开的对话框，再安装更新。';
     }
     if (settings && settingsDirtyRef.current) {
       return '请先保存或取消未完成的设置，再安装更新。';
@@ -1354,7 +1354,9 @@ export default function App() {
               <ChevronDown size={10} />
             </button>
             <span className="statusbar-divider" />
-            {desktop && <UpdateControl update={update} />}
+            {desktop && !settings && !projectDialog && !sessionDialog && !findMode && (
+              <UpdateControl update={update} />
+            )}
             <span>Gemma Harness</span>
           </div>
         </footer>

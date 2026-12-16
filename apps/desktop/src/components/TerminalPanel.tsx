@@ -97,15 +97,10 @@ export default function TerminalPanel({
   const outputRef = useRef<HTMLPreElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const pendingCaretRef = useRef<number | null>(null);
-  const followRef = useRef(true);
-  const scrollTopRef = useRef(0);
+  const contentRef = useRef<HTMLSpanElement>(null);
   const [history, setHistory] = useState<string[]>([]);
   const [historyIndex, setHistoryIndex] = useState(-1);
   const draftCommandRef = useRef('');
-
-  useLayoutEffect(() => {
-    followRef.current = true;
-  }, []);
 
   useLayoutEffect(() => {
     const caret = pendingCaretRef.current;
@@ -117,20 +112,27 @@ export default function TerminalPanel({
 
   useLayoutEffect(() => {
     const output = outputRef.current;
-    if (!output || !followRef.current) return;
-    const frame = requestAnimationFrame(() => {
-      if (followRef.current && outputRef.current === output) {
-        output.scrollTop = output.scrollHeight;
-        scrollTopRef.current = output.scrollTop;
-      }
+    const content = contentRef.current;
+    if (!output || !content) return;
+
+    // Compare with the last rendered bottom. WebKit can deliver a scroll
+    // event after the next chunk has already increased the content height.
+    let previousBottom = 0;
+    const resize = new ResizeObserver(() => {
+      const following = previousBottom - output.scrollTop <= 24;
+      previousBottom = Math.max(0, output.scrollHeight - output.clientHeight);
+      if (following) output.scrollTop = previousBottom;
     });
-    return () => cancelAnimationFrame(frame);
-  }, [terminal]);
+    resize.observe(output);
+    resize.observe(content);
+    return () => resize.disconnect();
+  }, []);
 
   function submitCommand() {
     const trimmed = command.trim();
     if (!trimmed) return;
-    followRef.current = true;
+    const output = outputRef.current;
+    if (output) output.scrollTop = output.scrollHeight;
     if (trimmed !== 'clear') {
       setHistory(old => (old[0] === trimmed ? old : [trimmed, ...old.slice(0, 49)]));
     }
@@ -166,21 +168,8 @@ export default function TerminalPanel({
           </IconButton>
         </div>
       </div>
-      <pre
-        ref={outputRef}
-        onScroll={event => {
-          const output = event.currentTarget;
-          const nearBottom =
-            output.scrollHeight - output.clientHeight - output.scrollTop <= 24;
-          // A queued programmatic scroll can arrive after more text was appended.
-          // Only a changed scroll position should count as scrolling away.
-          if (nearBottom || output.scrollTop !== scrollTopRef.current) {
-            followRef.current = nearBottom;
-          }
-          scrollTopRef.current = output.scrollTop;
-        }}
-      >
-        {terminal ?? '命令将在当前会话绑定的执行设备上运行。'}
+      <pre ref={outputRef}>
+        <span ref={contentRef} style={{ display: 'block' }}>{terminal ?? '命令将在当前会话绑定的执行设备上运行。'}</span>
       </pre>
       <form
         onSubmit={e => {
