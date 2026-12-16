@@ -3,6 +3,8 @@ import {
   ArrowLeft,
   ArrowUpRight,
   Camera,
+  ListChecks,
+  Search,
   Cpu,
   Eye,
   FileCode2,
@@ -13,20 +15,27 @@ import {
   RefreshCw,
   X,
 } from 'lucide-react';
-import type { Connection, Json } from '../types';
+import type { Activity, Connection, Json } from '../types';
 import { basename, parentDir, parseGitDiffResult } from '../utils/sessionEvents';
 import type { ParsedDiffResult } from '../utils/sessionEvents';
+import EditorText from './EditorText';
+import FileReview from './FileReview';
+import { DIRECTORY_PAGE_SIZE, type OpenFileState } from '../utils/editor';
+import TaskPanel from './TaskPanel';
+import type { Checkpoint } from '../utils/task';
 import { IconButton } from './Mark';
-
-export interface OpenFileState {
-  path: string;
-  text: string;
-  hash: string;
-  crlf: boolean;
-}
 
 export default function InspectorPanel({
   panel,
+  chatKey,
+  sessionId,
+  onReview,
+  checkpoint,
+  activities,
+  onJump,
+  onFind,
+  onQuote,
+  notify,
   workspace,
   workspaceName,
   currentDir,
@@ -52,6 +61,15 @@ export default function InspectorPanel({
   onOpenSettings,
 }: {
   panel: string;
+  chatKey: string;
+  sessionId?: string;
+  onReview: (disk: OpenFileState, draft: string) => void;
+  checkpoint: Checkpoint | null;
+  activities: Activity[];
+  onJump: (item: Activity) => void;
+  onFind: () => void;
+  onQuote: (snippet: string) => void;
+  notify: (message: string) => void;
   workspace: string;
   workspaceName: string;
   currentDir: string;
@@ -66,7 +84,7 @@ export default function InspectorPanel({
   previewImage: string;
   modelId: string;
   connection?: Connection;
-  onInspect: (kind: string, path?: string) => Promise<void>;
+  onInspect: (kind: string, path?: string, offset?: number) => Promise<void>;
   onSelectWorkspace: () => void;
   onReadFile: (path: string) => Promise<void>;
   onFileTextChange: (text: string) => void;
@@ -94,6 +112,7 @@ export default function InspectorPanel({
   }, [lightboxOpen]);
 
   const entries = Array.isArray(files?.entries) ? (files.entries as Json[]) : [];
+  const offset = typeof files?.offset === 'number' ? files.offset : 0;
   const parent = parentDir(currentDir);
   const parsedDiff: ParsedDiffResult | null = diffResult
     ? parseGitDiffResult(diffResult)
@@ -113,11 +132,13 @@ export default function InspectorPanel({
       <div className="inspector-tabs">
         {[
           { id: 'files', icon: <Folder size={14} />, label: '文件' },
+          { id: 'task', icon: <ListChecks size={14} />, label: '任务' },
           { id: 'diff', icon: <FileDiff size={14} />, label: '差异' },
           { id: 'desktop', icon: <Monitor size={14} />, label: '电脑' },
         ].map(tab => (
           <button
             type="button"
+            aria-pressed={panel === tab.id}
             className={panel === tab.id ? 'selected' : ''}
             key={tab.id}
             onClick={() => void onInspect(tab.id)}
@@ -128,7 +149,9 @@ export default function InspectorPanel({
         ))}
       </div>
       <div className="inspector-body">
-        {panel === 'files' ? (
+        {panel === 'task' ? (
+          <TaskPanel key={chatKey} checkpoint={checkpoint} activities={activities} onJump={onJump} notify={notify} />
+        ) : panel === 'files' ? (
           <>
             <div className="inspector-heading">
               <span title={currentDir !== '.' ? currentDir : workspace}>
@@ -138,6 +161,9 @@ export default function InspectorPanel({
                     : workspaceName
                   : '项目文件'}
               </span>
+              <IconButton label="搜索项目代码" onClick={onFind}>
+                <Search size={14} />
+              </IconButton>
               <IconButton
                 label="刷新文件"
                 disabled={inspecting || !workspace}
@@ -188,23 +214,27 @@ export default function InspectorPanel({
                     </button>
                   </div>
                 )}
-                <textarea
-                  aria-label="文件编辑器"
-                  spellCheck={false}
-                  autoCorrect="off"
-                  autoCapitalize="off"
-                  value={fileText}
-                  onChange={e => onFileTextChange(e.target.value)}
-                  onKeyDown={e => {
-                    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
-                      e.preventDefault();
-                      if (dirty && !saving) void onSaveFile();
-                    }
-                  }}
-                />
+                <EditorText key={file.path} path={file.path} text={fileText} match={dirty ? undefined : file.match}
+                  dirty={dirty} saving={saving} onSave={onSaveFile} onChange={onFileTextChange} onQuote={onQuote}>
+                  <FileReview key={chatKey} file={file} text={fileText} saving={saving}
+                    sessionId={sessionId} onApply={onReview} />
+                </EditorText>
               </div>
             ) : files ? (
-              <div className="file-list">
+              <div className="file-list" key={`${currentDir}:${offset}`}>
+                {(offset > 0 || files.has_more === true) && (
+                  <div className="file-pagination">
+                    <button type="button" disabled={inspecting || !offset}
+                      onClick={() => void onInspect('files', currentDir, Math.max(0, offset - DIRECTORY_PAGE_SIZE))}>
+                      上一页
+                    </button>
+                    <span>{entries.length ? `${offset + 1} – ${offset + entries.length}` : '本页无文件'}</span>
+                    <button type="button" disabled={inspecting || !files.has_more || !entries.length}
+                      onClick={() => void onInspect('files', currentDir, offset + entries.length)}>
+                      下一页
+                    </button>
+                  </div>
+                )}
                 {parent !== null && (
                   <button
                     type="button"
@@ -230,6 +260,7 @@ export default function InspectorPanel({
                         type="button"
                         key={entryPath}
                         title={entryPath}
+                        aria-label={entryPath}
                         onClick={() =>
                           isDir
                             ? void onInspect('files', entryPath)
@@ -237,14 +268,14 @@ export default function InspectorPanel({
                         }
                       >
                         {isDir ? <Folder size={14} /> : <FileCode2 size={14} />}
-                        <span>{entryLabel}</span>
+                        <span>{basename(entryLabel)}</span>
                       </button>
                     );
                   })
                 ) : (
                   <div className="inspector-empty compact">
                     <FolderOpen size={24} strokeWidth={1.2} />
-                    <p>目录为空</p>
+                    <p>{offset ? '目录内容可能已变化，请返回上一页' : '目录为空'}</p>
                   </div>
                 )}
               </div>
@@ -260,7 +291,7 @@ export default function InspectorPanel({
                 <button
                   type="button"
                   onClick={() =>
-                    workspace ? void onInspect('files', '.') : onSelectWorkspace()
+                    workspace ? void onInspect('files', currentDir) : onSelectWorkspace()
                   }
                 >
                   {workspace ? '加载文件' : '选择文件夹'}
@@ -402,7 +433,7 @@ export default function InspectorPanel({
             )}
           </>
         )}
-        <div className="model-info">
+        {panel !== 'task' && <div className="model-info">
           <div className="tiny-label">模型状态</div>
           <div>
             <Cpu size={15} />
@@ -424,7 +455,7 @@ export default function InspectorPanel({
           <button type="button" onClick={() => onOpenSettings('models')}>
             {modelId ? '查看模型设置' : '配置模型'} <ArrowUpRight size={12} />
           </button>
-        </div>
+        </div>}
       </div>
 
       {lightboxOpen && previewImage && (

@@ -1,7 +1,9 @@
+import { checkpointFrom, type Checkpoint } from './task';
 import { applyUsage, initialUsage, numberValue, readMetrics } from '../components/PerformancePanel';
 import type { CompactionInfo, ModelMetrics, UsageState } from '../components/PerformancePanel';
 import type { Activity, ImageAttachment, Json, Session } from '../types';
 import {
+  boundedTerminal,
   compactionText,
   findLastToolIndex,
   loopGuardText,
@@ -12,6 +14,8 @@ import {
 
 export interface Conversation {
   session: Session | null;
+  modelReadOnly: boolean;
+  checkpoint: Checkpoint | null;
   activities: Activity[] | null;
   input: string;
   attachments: ImageAttachment[];
@@ -29,6 +33,8 @@ export interface Conversation {
 
 export const emptyConversation: Conversation = {
   session: null,
+  modelReadOnly: false,
+  checkpoint: null,
   activities: null,
   input: '',
   attachments: [],
@@ -66,7 +72,15 @@ function appendStatus(chat: Conversation, text: string): Conversation {
 
 export function applyConversationEvent(chat: Conversation, event: Json): Conversation {
   const activities = chat.activities ?? emptyActivities;
+  const seq = typeof event.seq === 'number' ? event.seq : undefined;
   switch (event.type) {
+    case 'task_checkpoint':
+      return { ...chat, checkpoint: checkpointFrom(event.state) };
+    case 'user_saved': {
+      const last = activities.at(-1);
+      if (!seq || last?.role !== 'user' || last.seq !== undefined) return chat;
+      return { ...chat, activities: [...activities.slice(0, -1), { ...last, seq }] };
+    }
     case 'text_delta':
     case 'reasoning_delta': {
       const list = [...activities];
@@ -83,17 +97,18 @@ export function applyConversationEvent(chat: Conversation, event: Json): Convers
     }
     case 'assistant_completed': {
       const finalText = typeof event.text === 'string' ? event.text : '';
-      if (activities.some(item => item.role === 'assistant' && item.running)) {
+      const last = activities.at(-1);
+      if (last?.role === 'assistant' && last.running) {
         return {
           ...chat,
-          activities: activities.map(item => item.role === 'assistant' && item.running
-            ? { ...item, running: false, text: item.text || finalText }
-            : item),
+          activities: [...activities.slice(0, -1), {
+            ...last, seq, running: false, text: seq ? finalText : last.text || finalText,
+          }],
         };
       }
       return finalText ? {
         ...chat,
-        activities: [...activities, { id: crypto.randomUUID(), role: 'assistant', text: finalText }],
+        activities: [...activities, { id: crypto.randomUUID(), role: 'assistant', seq, text: finalText }],
       } : chat;
     }
     case 'tool_started':
@@ -103,6 +118,7 @@ export function applyConversationEvent(chat: Conversation, event: Json): Convers
         activities: [...activities, {
           id: crypto.randomUUID(),
           callId: String(event.callId),
+          operationId: typeof event.operationId === 'string' ? event.operationId : undefined,
           role: 'tool',
           name: String(event.name),
           text: '',
@@ -113,22 +129,23 @@ export function applyConversationEvent(chat: Conversation, event: Json): Convers
       };
     case 'tool_output':
     case 'tool_completed': {
-      const index = findLastToolIndex(activities, event.callId);
+      const index = findLastToolIndex(activities, event.callId, event.operationId);
       const list = index === -1 ? activities : [...activities];
       if (event.type === 'tool_output') {
         const text = String(event.text || '');
         if (index !== -1) list[index] = { ...list[index], text: list[index].text + text };
-        return { ...chat, activities: list, terminal: (chat.terminal ?? '') + text };
+        return { ...chat, activities: list, terminal: boundedTerminal((chat.terminal ?? '') + text) };
       }
       if (index !== -1) {
         list[index] = {
           ...list[index], running: false, result: event.result, durationMs: Number(event.durationMs),
+          operationId: typeof event.operationId === 'string' ? event.operationId : list[index].operationId,
         };
       }
       if (event.name !== 'terminal_run') return { ...chat, activities: list };
       const notices = terminalResultNotices((event.result ?? {}) as Json, false);
       const text = notices.length > 0 ? notices.join('\n') : '[命令结束，详细结果保存在工具卡片]';
-      return { ...chat, activities: list, terminal: `${chat.terminal ?? ''}\n${text}\n` };
+      return { ...chat, activities: list, terminal: boundedTerminal(`${chat.terminal ?? ''}\n${text}\n`) };
     }
     case 'context_usage':
     case 'usage':

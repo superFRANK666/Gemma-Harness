@@ -125,7 +125,7 @@ export async function installDesktopFixture(page: Page, options: FixtureOptions 
           case 'host_status': return { running: false, status: 'not_started', source: 'test_fixture' };
           case 'host_stop': return { running: false, status: 'stopped', source: 'test_fixture' };
           case 'create_session': {
-            const session = { id: 'fixture-session', title: 'Test task', workspace: state.config.workspace, deviceId: state.config.deviceId, connectionId: state.config.selectedConnectionId, createdAt: '2026-11-09T00:00:00Z', updatedAt: '2026-11-09T00:00:00Z' };
+            const session = { id: 'fixture-session', title: 'Test task', modelReadOnly: request.modelReadOnly === true, workspace: state.config.workspace, deviceId: state.config.deviceId, connectionId: state.config.selectedConnectionId, createdAt: '2026-11-09T00:00:00Z', updatedAt: '2026-11-09T00:00:00Z' };
             state.sessions.push(session); return session;
           }
           default: throw new Error(`Unmocked test action: ${String(request.action)}`);

@@ -83,6 +83,7 @@ export interface Session {
   workspace: string;
   deviceId: string;
   connectionId: string;
+  modelReadOnly?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -100,7 +101,10 @@ export interface Snapshot {
 
 export interface Activity {
   id: string;
+  seq?: number;
+  bookmarked?: boolean;
   callId?: string;
+  operationId?: string;
   role: 'user' | 'assistant' | 'tool' | 'status';
   text: string;
   images?: string[];

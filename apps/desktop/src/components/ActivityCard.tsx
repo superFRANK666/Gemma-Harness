@@ -1,39 +1,12 @@
 import { isValidElement, memo, useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Braces, Check, ChevronDown, Circle, Copy, Image as ImageIcon, Loader2 } from 'lucide-react';
+import { Bookmark, Braces, Check, ChevronDown, Circle, Copy, Image as ImageIcon, Loader2 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { pretty } from '../bridge';
 import type { Activity, Json } from '../types';
-import { prettyArgs, terminalCommand, terminalHasEmptyOutput, terminalResultNotices } from '../utils/sessionEvents';
+import { prettyArgs, terminalCommand, toolState, terminalResultNotices } from '../utils/sessionEvents';
 import { Mark } from './Mark';
-
-type ToolTone = 'running' | 'error' | 'warn' | 'done' | 'empty';
-
-function toolState(item: Activity): { label: string; tone: ToolTone } {
-  const result = item.result as Json | undefined;
-  if (result?.notExecuted) {
-    return { label: result.loop_guard ? '重复调用已拦截' : '未执行', tone: 'warn' };
-  }
-  if (result?.indeterminate) return { label: '结果待确认', tone: 'warn' };
-  if (result?.cancelled) return { label: '已停止', tone: 'warn' };
-  if (result?.timed_out) return { label: '已超时', tone: 'error' };
-  if (
-    result?.isError ||
-    result?.error ||
-    (typeof result?.exit_code === 'number' && result.exit_code !== 0)
-  ) {
-    return { label: '执行失败', tone: 'error' };
-  }
-  if (item.running) return { label: '执行中', tone: 'running' };
-  if (item.name === 'terminal_run' && result && terminalHasEmptyOutput(result)) {
-    return { label: '已结束 · 无输出', tone: 'empty' };
-  }
-  return {
-    label: item.durationMs !== undefined ? `${item.durationMs} ms` : '已结束',
-    tone: 'done',
-  };
-}
 
 function extractNodeText(node: ReactNode): string {
   if (typeof node === 'string' || typeof node === 'number') return String(node);
@@ -110,11 +83,13 @@ const MessageMarkdown = memo(function MessageMarkdown({ text }: { text: string }
 /** Completed messages retain their object identity while the live tail changes. */
 const ActivityCard = memo(function ActivityCard({
   item,
+  onBookmark,
   onCheckOperation,
   onRestoreDeleted,
   restoreDisabled,
 }: {
   item: Activity;
+  onBookmark: (item: Activity) => void;
   onCheckOperation: (itemId: string, operationId: string) => void;
   onRestoreDeleted: (callId: string) => void;
   restoreDisabled: boolean;
@@ -131,6 +106,7 @@ const ActivityCard = memo(function ActivityCard({
       ? terminalResultNotices(result, false) : [];
     return (
       <details
+        data-activity-id={item.id}
         className={`tool-card ${item.running ? 'running' : ''} tone-${state.tone}`}
         onToggle={event => setExpanded(event.currentTarget.open)}
       >
@@ -161,7 +137,7 @@ const ActivityCard = memo(function ActivityCard({
               </button>
             )}
             {result?.indeterminate === true &&
-              (item.deviceId && item.deviceId !== 'local' && !item.name?.startsWith('mcp_') ? (
+              (typeof result.operationId === 'string' && item.deviceId && item.deviceId !== 'local' && !item.name?.startsWith('mcp_') ? (
                 <button
                   type="button"
                   className="operation-check"
@@ -190,7 +166,7 @@ const ActivityCard = memo(function ActivityCard({
   }
 
   return (
-    <article className={`message ${item.role}`}>
+    <article data-activity-id={item.id} tabIndex={-1} className={`message ${item.role}`}>
       <div className="message-avatar">
         {item.role === 'assistant' ? <Mark small /> : '你'}
       </div>
@@ -207,6 +183,18 @@ const ActivityCard = memo(function ActivityCard({
             >
               {copied ? <Check size={12} /> : <Copy size={12} />}
               {copied ? '已复制' : '复制'}
+            </button>
+          )}
+          {!item.running && item.seq !== undefined && item.text.trim() && (
+            <button
+              type="button"
+              className="message-bookmark"
+              aria-pressed={Boolean(item.bookmarked)}
+              aria-label={item.bookmarked ? '取消收藏' : '收藏消息'}
+              title={item.bookmarked ? '取消收藏' : '收藏消息'}
+              onClick={() => onBookmark(item)}
+            >
+              <Bookmark size={13} fill={item.bookmarked ? 'currentColor' : 'none'} />
             </button>
           )}
         </div>

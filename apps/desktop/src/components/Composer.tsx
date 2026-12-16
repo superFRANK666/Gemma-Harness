@@ -13,6 +13,7 @@ export default function Composer({
   running,
   terminalBusy,
   projectBusy,
+  modelReadOnly,
   status,
   queueSince,
   chatAtBottom,
@@ -31,6 +32,7 @@ export default function Composer({
   running: boolean;
   terminalBusy: boolean;
   projectBusy: boolean;
+  modelReadOnly: boolean;
   status: string;
   queueSince: number | null;
   chatAtBottom: boolean;
@@ -177,7 +179,7 @@ export default function Composer({
                 {running && <Loader2 size={11} className="spin" />}
                 {status === '就绪' ? (
                   <>
-                    <Code2 size={13} /> 编程与电脑操作
+                    <Code2 size={13} /> {modelReadOnly ? '只读分析' : '编程与电脑操作'}
                   </>
                 ) : (
                   <>

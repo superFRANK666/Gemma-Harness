@@ -32,6 +32,7 @@ fn main() -> Result<()> {
         title: "synthetic".into(),
         workspace: "/unused".into(),
         device_id: "local".into(),
+        model_read_only: false,
         connection_id: "unused".into(),
         created_at: "now".into(),
         updated_at: "now".into(),

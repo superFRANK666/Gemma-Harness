@@ -340,11 +340,15 @@ impl std::error::Error for IndeterminateToolOperation {
 }
 
 pub struct Executor {
-    workspace: PathBuf,
-    artifact_dir: PathBuf,
+    files: Arc<FileTools>,
     browser: Mutex<Option<Worker>>,
     desktop: Mutex<Option<Worker>>,
     desktop_lease: Arc<Mutex<()>>,
+}
+
+struct FileTools {
+    workspace: PathBuf,
+    artifact_dir: PathBuf,
     read_versions: std::sync::Mutex<ReadVersions>,
 }
 
@@ -396,14 +400,16 @@ impl Executor {
         std::fs::create_dir_all(&artifact_dir)?;
         let artifact_dir = artifact_dir.canonicalize()?;
         Ok(Self {
-            workspace,
-            artifact_dir,
+            files: Arc::new(FileTools {
+                workspace,
+                artifact_dir,
+                read_versions: std::sync::Mutex::new(ReadVersions::default()),
+            }),
             browser: Mutex::new(None),
             desktop: Mutex::new(None),
             desktop_lease: DESKTOP_LEASE
                 .get_or_init(|| Arc::new(Mutex::new(())))
                 .clone(),
-            read_versions: std::sync::Mutex::new(ReadVersions::default()),
         })
     }
 
@@ -417,15 +423,9 @@ impl Executor {
             bail!("Operation cancelled");
         }
         match name {
-            "file_list" => self.file_list(&args, &cancel),
-            "file_read" => self.file_read(&args),
-            "file_read_chunk" => self.file_read_chunk(&args, &cancel),
-            "file_search" => self.file_search(&args, &cancel),
-            "file_stat" => self.file_stat(&args, &cancel),
-            "file_write" => self.file_write(&args, false),
-            "file_apply_patch" | "apply_patch" => self.file_write(&args, true),
-            "file_delete" => self.file_delete(&args, &cancel),
-            "file_restore" => self.file_restore(&args, &cancel),
+            name if name.starts_with("file_") || name == "apply_patch" => {
+                self.files.execute(name, args, cancel).await
+            }
             "git_status" | "git_diff" | "terminal_run" => {
                 self.execute_process(name, &args, cancel, None).await
             }
@@ -540,7 +540,7 @@ impl Executor {
             json!({"available":false,"error":"Native helper is not built for this platform"})
         };
         Ok(
-            json!({"workspace": self.workspace, "platform": std::env::consts::OS,
+            json!({"workspace": self.files.workspace, "platform": std::env::consts::OS,
             "file_tools": true, "terminal": true,
             "browser": browser,
             "desktop": {"helper_found": native_program().is_ok(), "requires_os_permission": true,
@@ -550,9 +550,10 @@ impl Executor {
     }
 
     fn browser_cache(&self) -> PathBuf {
-        self.artifact_dir
+        self.files
+            .artifact_dir
             .parent()
-            .unwrap_or(&self.artifact_dir)
+            .unwrap_or(&self.files.artifact_dir)
             .join("browser-cache")
     }
 
@@ -629,6 +630,74 @@ impl Executor {
             Err(_) => status["error"] = json!("Browser readiness probe timed out"),
         }
         status
+    }
+}
+
+// A local session and a paired host can own distinct Executors for the same
+// file. Serialize their version check through rename/delete within this process.
+// Fixed stripes bound memory even if the project has millions of files.
+fn lock_mutation(
+    path: &Path,
+    cancel: &CancellationToken,
+) -> Result<std::sync::MutexGuard<'static, ()>> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    static LOCKS: [std::sync::Mutex<()>; 64] = [const { std::sync::Mutex::new(()) }; 64];
+    let mut hasher = DefaultHasher::new();
+    path.to_string_lossy().to_lowercase().hash(&mut hasher);
+    let guard = LOCKS[hasher.finish() as usize % LOCKS.len()]
+        .lock()
+        .map_err(|_| anyhow::anyhow!("File mutation lock unavailable"))?;
+    if cancel.is_cancelled() {
+        bail!("Operation cancelled");
+    }
+    Ok(guard)
+}
+
+impl FileTools {
+    async fn execute(
+        self: &Arc<Self>,
+        name: &str,
+        args: Value,
+        cancel: CancellationToken,
+    ) -> Result<Value> {
+        // Keep blocking disk access off the runtime that delivers network events
+        // and cancellation. Long searches cannot exhaust the editor's read slots.
+        use tokio::sync::Semaphore;
+        static SEARCHES: Semaphore = Semaphore::const_new(2);
+        static READS: Semaphore = Semaphore::const_new(4);
+        static MUTATIONS: Semaphore = Semaphore::const_new(2);
+        type Operation = fn(&FileTools, &Value, &CancellationToken) -> Result<Value>;
+        let (permits, operation): (&'static Semaphore, Operation) = match name {
+            "file_list" => (&READS, Self::file_list),
+            "file_read" => (&READS, |files, args, _| files.file_read(args)),
+            "file_read_chunk" => (&READS, Self::file_read_chunk),
+            "file_stat" => (&READS, Self::file_stat),
+            "file_search" => (&SEARCHES, Self::file_search),
+            "file_write" => (&MUTATIONS, |files, args, cancel| {
+                files.file_write(args, false, cancel)
+            }),
+            "file_apply_patch" | "apply_patch" => (&MUTATIONS, |files, args, cancel| {
+                files.file_write(args, true, cancel)
+            }),
+            "file_delete" => (&MUTATIONS, Self::file_delete),
+            "file_restore" => (&MUTATIONS, Self::file_restore),
+            _ => bail!("Unknown tool: {name}"),
+        };
+        let permit = tokio::select! {
+            permit = permits.acquire() => permit?,
+            _ = cancel.cancelled() => bail!("Operation cancelled"),
+        };
+        let files = self.clone();
+        let cancel = cancel.child_token();
+        let _on_drop = cancel.clone().drop_guard();
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            if cancel.is_cancelled() {
+                bail!("Operation cancelled");
+            }
+            operation(&files, &args, &cancel)
+        })
+        .await?
     }
 
     fn resolve(&self, requested: &str) -> Result<PathBuf> {
@@ -877,6 +946,7 @@ impl Executor {
 
     fn file_delete(&self, args: &Value, cancel: &CancellationToken) -> Result<Value> {
         let path = self.regular_file_for_removal(string(args, "path")?)?;
+        let _guard = lock_mutation(&path, cancel)?;
         let (expected, token_stamp) = if let Some(token) = args.get("read_token") {
             if args.get("expected_sha256").is_some() {
                 bail!("Provide either read_token or expected_sha256, not both");
@@ -1047,6 +1117,7 @@ impl Executor {
         if path == self.workspace {
             bail!("Cannot replace workspace root");
         }
+        let _guard = lock_mutation(&path, cancel)?;
         let parent = path.parent().context("Invalid file parent")?;
         std::fs::create_dir_all(parent)?;
         if !parent.canonicalize()?.starts_with(&self.workspace) {
@@ -1129,11 +1200,11 @@ impl Executor {
     }
 
     fn file_search(&self, args: &Value, cancel: &CancellationToken) -> Result<Value> {
+        let root = self.resolve(args["path"].as_str().unwrap_or("."))?;
         let query = string(args, "query")?;
         if query.is_empty() {
             bail!("Search query is empty");
         }
-        let root = self.resolve(args["path"].as_str().unwrap_or("."))?;
         let limit = args["limit"].as_u64().unwrap_or(100).clamp(1, 500) as usize;
         let glob = args["glob"]
             .as_str()
@@ -1240,8 +1311,8 @@ impl Executor {
             };
             searched += 1;
             for (i, line) in text.lines().enumerate() {
-                if line.contains(query) {
-                    matches.push(json!({"path":relative,"line":i+1,"text":truncate(line,500)}));
+                if let Some(offset) = line.find(query) {
+                    matches.push(json!({"path":relative,"line":i+1,"text":search_excerpt(line,offset,query.len())}));
                     if matches.len() >= limit {
                         limit_reached = true;
                         break;
@@ -1263,11 +1334,12 @@ impl Executor {
         )
     }
 
-    fn file_write(&self, args: &Value, patch: bool) -> Result<Value> {
+    fn file_write(&self, args: &Value, patch: bool, cancel: &CancellationToken) -> Result<Value> {
         let path = self.resolve(string(args, "path")?)?;
         if path == self.workspace {
             bail!("Cannot replace workspace root");
         }
+        let _guard = lock_mutation(&path, cancel)?;
         let before = if path.exists() {
             Some(read_bounded_file(&path, FILE_WRITE_LIMIT)?)
         } else {
@@ -1380,6 +1452,10 @@ impl Executor {
             let _ = std::fs::remove_file(&temp);
             bail!("File appeared while edit was being prepared; read and retry");
         }
+        if cancel.is_cancelled() {
+            let _ = std::fs::remove_file(&temp);
+            bail!("Operation cancelled before write");
+        }
         let cleanup_warning = if before.is_none() {
             // Unlike rename, hard_link fails atomically if a destination
             // appears after the existence check; never clobber a new file.
@@ -1402,7 +1478,9 @@ impl Executor {
             json!({"path":path.strip_prefix(&self.workspace)?,"sha256":hash(&content),"bytes":content.len(),"backup_artifact":backup,"cleanup_warning":cleanup_warning}),
         )
     }
+}
 
+impl Executor {
     async fn run_with_env(
         &self,
         program: &str,
@@ -1426,15 +1504,15 @@ impl Executor {
     ) -> Result<Value> {
         prepare_resolved_path().await;
         let id = uuid::Uuid::new_v4().to_string();
-        let stdout_path = self.artifact_dir.join(format!("{id}-stdout.txt"));
-        let stderr_path = self.artifact_dir.join(format!("{id}-stderr.txt"));
+        let stdout_path = self.files.artifact_dir.join(format!("{id}-stdout.txt"));
+        let stderr_path = self.files.artifact_dir.join(format!("{id}-stderr.txt"));
         let mut command = Command::new(program);
         // Windows canonicalization produces verbatim paths. PowerShell's
         // filesystem provider cannot reliably resolve relative paths from
         // those directories, so use the equivalent ordinary path when safe.
         #[cfg(windows)]
         let process_workspace = {
-            let path = dunce::simplified(&self.workspace);
+            let path = dunce::simplified(&self.files.workspace);
             if program.eq_ignore_ascii_case("powershell.exe")
                 && path.as_os_str().to_string_lossy().starts_with(r"\\?\")
             {
@@ -1443,7 +1521,7 @@ impl Executor {
             path
         };
         #[cfg(not(windows))]
-        let process_workspace = self.workspace.as_path();
+        let process_workspace = self.files.workspace.as_path();
         command
             .args(args)
             .current_dir(process_workspace)
@@ -1519,7 +1597,8 @@ impl Executor {
         let mut guard =
             tokio::select! {v=slot.lock()=>v,_=cancel.cancelled()=>bail!("Operation cancelled")};
         if guard.is_none() {
-            *guard = Some(Worker::spawn(native, &self.artifact_dir, &self.workspace).await?);
+            *guard =
+                Some(Worker::spawn(native, &self.files.artifact_dir, &self.files.workspace).await?);
         }
         let worker = guard.as_mut().unwrap();
         let side_effecting = matches!(method, "act" | "navigate" | "launch")
@@ -1922,6 +2001,29 @@ fn read_bounded_file(path: &Path, limit: u64) -> Result<Vec<u8>> {
     }
     Ok(bytes)
 }
+/// Keep the match visible on long lines without returning an unbounded result.
+fn search_excerpt(line: &str, offset: usize, length: usize) -> String {
+    const BUDGET: usize = 500;
+    if line.len() <= BUDGET {
+        return line.to_owned();
+    }
+    let context = BUDGET.saturating_sub(length) / 2;
+    let mut left = offset.saturating_sub(context).min(line.len() - BUDGET);
+    while !line.is_char_boundary(left) {
+        left += 1;
+    }
+    let mut right = (left + BUDGET).min(line.len());
+    while !line.is_char_boundary(right) {
+        right -= 1;
+    }
+    format!(
+        "{}{}{}",
+        if left > 0 { "…" } else { "" },
+        &line[left..right],
+        if right < line.len() { "…" } else { "" }
+    )
+}
+
 /// Search larger UTF-8 files with bounded per-line memory. An oversized file,
 /// line or invalid byte is reported as incomplete rather than as no match.
 fn search_large_text(
@@ -1932,7 +2034,7 @@ fn search_large_text(
     cancel: &CancellationToken,
 ) -> Result<(Vec<Value>, bool, Option<&'static str>)> {
     use std::io::{BufRead, Read};
-    let file = std::fs::File::open(path)?;
+    let file = open_regular_file(path)?;
     if file.metadata()?.len() > SEARCH_FILE_LIMIT {
         return Ok((vec![], false, Some("too_large")));
     }
@@ -1968,8 +2070,8 @@ fn search_large_text(
                 .strip_suffix('\r')
                 .unwrap_or(without_newline);
         }
-        if text.contains(query) {
-            found.push(json!({"path":relative,"line":line_number,"text":truncate(text,500)}));
+        if let Some(offset) = text.find(query) {
+            found.push(json!({"path":relative,"line":line_number,"preview_only":true,"text":search_excerpt(text,offset,query.len())}));
             if found.len() >= limit {
                 return Ok((found, true, None));
             }
@@ -2625,6 +2727,87 @@ mod tests {
         assert_eq!(std::fs::read_to_string(path).unwrap(), "changed");
     }
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn concurrent_edits_to_the_same_base_have_a_single_winner() -> Result<()> {
+        let workspace = tempfile::tempdir()?;
+        let artifacts = tempfile::tempdir()?;
+        let path = workspace.path().join("shared.txt");
+        std::fs::write(&path, "original")?;
+        let mut tasks = tokio::task::JoinSet::new();
+        let start = Arc::new(tokio::sync::Barrier::new(16));
+        for i in 0..16 {
+            let executor = Executor::new(workspace.path().into(), artifacts.path().into())?;
+            let start = start.clone();
+            let path = if i % 2 == 0 {
+                "shared.txt"
+            } else {
+                "./shared.txt"
+            };
+            tasks.spawn(async move {
+                start.wait().await;
+                let mut args = json!({"path":path,"expected_sha256":hash(b"original")});
+                let candidate = format!("edit {i}");
+                let tool = if i % 2 == 0 {
+                    args["content"] = json!(candidate);
+                    "file_write"
+                } else {
+                    args["old_text"] = json!("original");
+                    args["new_text"] = json!(candidate);
+                    "file_apply_patch"
+                };
+                (
+                    candidate,
+                    executor.execute(tool, args, CancellationToken::new()).await,
+                )
+            });
+        }
+        let mut winners = vec![];
+        while let Some(result) = tasks.join_next().await {
+            let (candidate, outcome) = result?;
+            match outcome {
+                Ok(_) => winners.push(candidate),
+                Err(e) => assert!(e.to_string().contains("File changed"), "{e}"),
+            }
+        }
+        assert_eq!(winners.len(), 1);
+        assert_eq!(std::fs::read_to_string(path)?, winners[0]);
+        assert_eq!(std::fs::read_dir(artifacts.path())?.count(), 1);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn search_excerpts_keep_unicode_matches_in_small_and_streamed_files() -> Result<()> {
+        let workspace = tempfile::tempdir()?;
+        let artifacts = tempfile::tempdir()?;
+        let executor = Executor::new(workspace.path().into(), artifacts.path().into())?;
+        let line = format!("{}🔎测试{}", "先".repeat(370), "后".repeat(650));
+        std::fs::write(
+            workspace.path().join("small.rs"),
+            format!("start\r\n{line}\r\n"),
+        )?;
+        std::fs::write(workspace.path().join("skip.md"), &line)?;
+        std::fs::write(
+            workspace.path().join("large.rs"),
+            format!("{line}\n{}", "x\n".repeat(FILE_LIMIT as usize / 2)),
+        )?;
+        let args = json!({"query":"🔎测试","glob":"*.rs"});
+        let cancel = CancellationToken::new();
+        let result = executor
+            .execute("file_search", args.clone(), cancel.clone())
+            .await?;
+        let found = result["matches"].as_array().unwrap();
+        assert_eq!(found.len(), 2);
+        assert_eq!(result["complete"], true);
+        for item in found {
+            assert_eq!(item["line"], if item["path"] == "small.rs" { 2 } else { 1 });
+            let preview = item["text"].as_str().unwrap();
+            assert!(preview.contains("🔎测试") && preview.len() <= 506);
+        }
+        cancel.cancel();
+        assert!(executor.execute("file_search", args, cancel).await.is_err());
+        Ok(())
+    }
+
     #[tokio::test]
     async fn search_reports_skipped_files_and_match_limits_as_incomplete() {
         let workspace = tempfile::tempdir().unwrap();
@@ -2665,6 +2848,7 @@ mod tests {
         assert_eq!(streamed["complete"], true);
         assert_eq!(streamed["files_searched"], 1);
         assert_eq!(streamed["matches"][0]["line"], 420001);
+        assert_eq!(streamed["matches"][0]["preview_only"], true);
         std::fs::File::create(workspace.path().join("oversized.txt"))
             .unwrap()
             .set_len(SEARCH_FILE_LIMIT + 1)
@@ -2977,7 +3161,10 @@ mod tests {
         let artifacts = tempfile::tempdir().unwrap();
         std::fs::write(workspace.path().join("long.txt"), "A".repeat(40_000)).unwrap();
         let executor = Executor::new(workspace.path().into(), artifacts.path().into()).unwrap();
-        let result = executor.file_read(&json!({"path":"long.txt"})).unwrap();
+        let result = executor
+            .files
+            .file_read(&json!({"path":"long.txt"}))
+            .unwrap();
         assert_eq!(result["text_truncated"], true);
         assert_eq!(result["has_more"], true);
         assert_eq!(result["has_more_lines"], false);
@@ -2995,28 +3182,39 @@ mod tests {
         std::fs::write(workspace.path().join("a.txt"), "before").unwrap();
         std::fs::write(workspace.path().join("b.txt"), "before").unwrap();
         let executor = Executor::new(workspace.path().into(), artifacts.path().into()).unwrap();
-        let read = executor.file_read(&json!({"path":"a.txt"})).unwrap();
+        let read = executor.files.file_read(&json!({"path":"a.txt"})).unwrap();
         let token = read["read_token"].as_str().unwrap();
         assert!(executor
+            .files
             .file_write(
                 &json!({"path":"b.txt","content":"wrong","read_token":token}),
-                false
+                false,
+                &CancellationToken::new()
             )
             .is_err());
         executor
+            .files
             .file_write(
                 &json!({"path":"a.txt","content":"after","read_token":token}),
                 false,
+                &CancellationToken::new(),
             )
             .unwrap();
         assert!(executor
+            .files
             .file_write(
                 &json!({"path":"a.txt","content":"stale","read_token":token}),
-                false
+                false,
+                &CancellationToken::new()
             )
             .is_err());
         assert!(executor
-            .file_write(&json!({"path":"b.txt","content":"bad"}), false)
+            .files
+            .file_write(
+                &json!({"path":"b.txt","content":"bad"}),
+                false,
+                &CancellationToken::new()
+            )
             .is_err());
         assert_eq!(
             std::fs::read_to_string(workspace.path().join("a.txt")).unwrap(),
@@ -3034,13 +3232,21 @@ mod tests {
         let artifacts = tempfile::tempdir().unwrap();
         let executor = Executor::new(workspace.path().into(), artifacts.path().into()).unwrap();
         let args = json!({"path":"new.txt","content":"first\n"});
-        executor.file_write(&args, false).unwrap();
+        executor
+            .files
+            .file_write(&args, false, &CancellationToken::new())
+            .unwrap();
         assert_eq!(
             std::fs::read_to_string(workspace.path().join("new.txt")).unwrap(),
             "first\n"
         );
         let error = executor
-            .file_write(&json!({"path":"new.txt","content":"second"}), false)
+            .files
+            .file_write(
+                &json!({"path":"new.txt","content":"second"}),
+                false,
+                &CancellationToken::new(),
+            )
             .unwrap_err();
         assert!(error.to_string().contains("read the file again"));
         assert_eq!(
@@ -3048,9 +3254,11 @@ mod tests {
             "first\n"
         );
         assert!(executor
+            .files
             .file_write(
                 &json!({"path":"new.txt","old_text":"first","new_text":"wrong"}),
-                true
+                true,
+                &CancellationToken::new()
             )
             .is_err());
     }
@@ -3078,28 +3286,41 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let artifacts = tempfile::tempdir().unwrap();
         let ex = Executor::new(temp.path().into(), artifacts.path().into()).unwrap();
-        assert!(ex.resolve("../outside").is_err());
+        assert!(ex.files.resolve("../outside").is_err());
         let made = ex
+            .files
             .file_write(
                 &json!({"path":"a.txt","content":"hello","expected_sha256":null}),
                 false,
+                &CancellationToken::new(),
             )
             .unwrap();
         assert!(ex
+            .files
             .file_write(
                 &json!({"path":"a.txt","content":"bad","expected_sha256":null}),
-                false
+                false,
+                &CancellationToken::new()
             )
             .is_err());
         assert!(ex
+            .files
             .file_write(
                 &json!({"path":"a.txt","content":"bad","expected_sha256":"wrong"}),
-                false
+                false,
+                &CancellationToken::new()
             )
             .is_err());
-        let patched=ex.file_write(&json!({"path":"a.txt","old_text":"hello","new_text":"world","expected_sha256":made["sha256"]}),true).unwrap();
+        let patch = json!({"path":"a.txt","old_text":"hello","new_text":"world","expected_sha256":made["sha256"]});
+        let patched = ex
+            .files
+            .file_write(&patch, true, &CancellationToken::new())
+            .unwrap();
         assert_eq!(patched["sha256"], hash(b"world"));
-        let raw = ex.file_read(&json!({"path":"a.txt","raw":true})).unwrap();
+        let raw = ex
+            .files
+            .file_read(&json!({"path":"a.txt","raw":true}))
+            .unwrap();
         assert_eq!(raw["content"], "world");
         assert_eq!(raw["raw"], true);
         assert_eq!(raw["has_more"], false);
@@ -3115,7 +3336,7 @@ mod tests {
         let artifacts = tempfile::tempdir().unwrap();
         symlink(outside.path(), temp.path().join("escape")).unwrap();
         let ex = Executor::new(temp.path().into(), artifacts.path().into()).unwrap();
-        assert!(ex.resolve("escape/new.txt").is_err());
+        assert!(ex.files.resolve("escape/new.txt").is_err());
     }
     #[tokio::test]
     async fn cancellation_stops_process() {

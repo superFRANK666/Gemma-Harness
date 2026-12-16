@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Bookmark,
   ChevronDown,
+  ShieldCheck,
   Circle,
   Download,
   FolderOpen,
@@ -37,6 +39,7 @@ export default function Sidebar({
   runningChats,
   onNewChat,
   onToggleSearch,
+  onFind,
   onFilterChange,
   onSelectWorkspace,
   onOpenProject,
@@ -62,6 +65,7 @@ export default function Sidebar({
   runningChats: ReadonlySet<string>;
   onNewChat: () => void;
   onToggleSearch: () => void;
+  onFind: () => void;
   onFilterChange: (value: string) => void;
   onSelectWorkspace: () => void;
   onOpenProject: (project: Project) => void;
@@ -146,6 +150,9 @@ export default function Sidebar({
           )}
         </div>
       )}
+      <button type="button" className="nav-item" onClick={onFind}>
+        <Bookmark size={16} /> 正文与收藏 <span>{shortcut}⇧K</span>
+      </button>
       <div className="sidebar-section">
         <span>项目</span>
         <IconButton label="打开项目" onClick={onSelectWorkspace}>
@@ -189,7 +196,7 @@ export default function Sidebar({
             <button
               type="button"
               className={`session-item ${current?.id === session.id ? 'selected' : ''}`}
-              aria-description={runningChats.has(session.id) ? '会话运行中' : undefined}
+              aria-description={runningChats.has(session.id) ? '会话运行中' : session.modelReadOnly ? '模型只读' : undefined}
               onClick={() => {
                 setSessionMenu(null);
                 onOpenSession(session);
@@ -201,6 +208,7 @@ export default function Sidebar({
                 <Circle size={7} fill="currentColor" aria-hidden="true" />
               )}
               <span>{session.title}</span>
+              {session.modelReadOnly && <ShieldCheck size={13} aria-hidden="true" className="session-readonly" />}
               {session.deviceId !== 'local' && <Monitor size={12} aria-hidden="true" />}
             </button>
             <button

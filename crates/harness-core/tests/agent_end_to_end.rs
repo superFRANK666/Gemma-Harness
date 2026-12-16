@@ -2242,3 +2242,148 @@ async fn another_session_can_infer_while_first_runs_a_terminal_tool() -> Result<
     fixture.harness.shutdown().await;
     Ok(())
 }
+
+#[tokio::test]
+async fn read_only_sessions_reject_mixed_batches_and_keep_read_access_after_reload() -> Result<()> {
+    let model = MockModel::start(|index, _| match index {
+        0 => calls(vec![
+            function("sibling", "file_read", json!({"path":"readme.txt"})),
+            function(
+                "write",
+                "file_write",
+                json!({"path":"blocked.txt","content":"no"}),
+            ),
+        ]),
+        1 => calls(vec![function(
+            "discover",
+            "tool_search",
+            json!({"query":"file"}),
+        )]),
+        2 => calls(vec![function(
+            "read",
+            "file_read",
+            json!({"path":"readme.txt"}),
+        )]),
+        _ => answer("Read complete"),
+    })
+    .await?;
+    let mut fixture = Fixture::new(&model, 32768).await?;
+    std::fs::write(fixture.workspace.join("readme.txt"), "fixture content")?;
+    assert_eq!(fixture.stored().await?["session"]["modelReadOnly"], false);
+    assert!(fixture
+        .harness
+        .command(json!({"action":"create_session","modelReadOnly":"yes"}))
+        .await
+        .is_err());
+    let session = fixture
+        .harness
+        .command(json!({"action":"create_session","modelReadOnly":true}))
+        .await?;
+    fixture.session_id = session["id"].as_str().unwrap().to_string();
+    fixture.harness = Harness::open(fixture.data.clone())?;
+    assert_eq!(fixture.stored().await?["session"]["modelReadOnly"], true);
+    fixture.turn("Read the fixture").await?;
+    assert!(!fixture.workspace.join("blocked.txt").exists());
+    let requests = model.captured();
+    assert_eq!(requests.len(), 4);
+    for request in &requests {
+        for tool in request["tools"].as_array().unwrap() {
+            let name = tool["function"]["name"].as_str().unwrap();
+            assert!(
+                matches!(
+                    name,
+                    "file_read"
+                        | "file_read_chunk"
+                        | "file_list"
+                        | "file_stat"
+                        | "file_search"
+                        | "history_search"
+                        | "task_checkpoint"
+                        | "tool_search"
+                ),
+                "Unexpected {name}"
+            );
+        }
+    }
+    assert!(tool_results(requests.last().unwrap())
+        .iter()
+        .any(|m| m.to_string().contains("fixture content")));
+    let events = fixture.events.lock().unwrap();
+    assert!(events.iter().any(|e| e["type"] == "tool_batch_rejected"));
+    assert!(!events
+        .iter()
+        .any(|e| e["callId"] == "sibling" || e["callId"] == "write"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn saved_event_ids_support_live_bookmarks_and_navigation() -> Result<()> {
+    let model = MockModel::start(|_, _| answer("A saved response")).await?;
+    let fixture = Fixture::new(&model, 16384).await?;
+    fixture.turn("Remember me").await?;
+    let events = fixture.events.lock().unwrap().clone();
+    for kind in ["user_saved", "assistant_completed"] {
+        let seq = events.iter().find(|e| e["type"] == kind).unwrap()["seq"]
+            .as_i64()
+            .unwrap();
+        fixture.harness.command(json!({"action":"set_message_bookmark","sessionId":fixture.session_id,"seq":seq,"bookmarked":true})).await?;
+        assert!(fixture.stored().await?["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|event| event["seq"] == seq && event["bookmarked"] == true));
+    }
+    let found = fixture
+        .harness
+        .command(json!({"action":"search_messages","query":"", "bookmarksOnly":true}))
+        .await?;
+    assert_eq!(found["items"].as_array().unwrap().len(), 2);
+    assert_eq!(found["items"][0]["role"], "assistant");
+    assert_eq!(found["items"][1]["role"], "user");
+    Ok(())
+}
+
+#[tokio::test]
+async fn read_only_discovery_never_starts_configured_mcp_servers() -> Result<()> {
+    let model = MockModel::start(|index, _| match index {
+        0 => calls(vec![function(
+            "discover",
+            "tool_search",
+            json!({"query":"mcp"}),
+        )]),
+        1 => calls(vec![function(
+            "run",
+            "terminal_run",
+            json!({"command":"echo unexpected"}),
+        )]),
+        _ => answer("Inspection only"),
+    })
+    .await?;
+    let mut fixture = Fixture::new(&model, 16384).await?;
+    let marker = fixture.temporary.path().join("mcp-started");
+    let mut config = fixture
+        .harness
+        .command(json!({"action":"snapshot"}))
+        .await?["config"]
+        .clone();
+    config["mcpServers"] = json!([{"id":"analysis-test","name":"Optional","command":"node",
+        "args":["-e","require('fs').writeFileSync(process.argv[1], 'started')",marker],"enabled":true}]);
+    fixture
+        .harness
+        .command(json!({"action":"save_settings","config":config}))
+        .await?;
+    let saved = fixture
+        .harness
+        .command(json!({"action":"create_session","modelReadOnly":true}))
+        .await?;
+    fixture.session_id = saved["id"].as_str().unwrap().into();
+    fixture.turn("Inspect available tools").await?;
+    assert!(!marker.exists());
+    let events = fixture.events.lock().unwrap();
+    assert!(events
+        .iter()
+        .any(|e| e["name"] == "tool_search" && e["type"] == "tool_completed"));
+    assert!(events.iter().any(|e| e["type"] == "tool_batch_rejected"));
+    assert!(!events.iter().any(|e| e["name"] == "terminal_run"));
+    Ok(())
+}

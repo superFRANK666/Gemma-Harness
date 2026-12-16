@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronRight, Menu, Monitor, PanelRightClose, Unplug, Loader2, HardDrive, ChevronDown, Terminal, X } from 'lucide-react';
+import { ChevronRight, LockKeyhole, ShieldCheck, Menu, Monitor, PanelRightClose, Unplug, Loader2, HardDrive, ChevronDown, Terminal, X } from 'lucide-react';
 import { api, choosePath, desktop, pretty, stream, streamTool } from './bridge';
 import { defaultConfig } from './types';
 import type { Activity, Config, ImageAttachment, Json, Project, Session, Snapshot } from './types';
 import { applyAppearance } from './appearance';
 import ActivityCard from './components/ActivityCard';
 import Composer from './components/Composer';
+import FindDialog, { type FindMode } from './components/FindDialog';
+import { DIRECTORY_PAGE_SIZE, locateMatch, readSnapshot, type OpenFileState } from './utils/editor';
+import { useHistoryWindow } from './utils/useHistoryWindow';
 import InspectorPanel from './components/InspectorPanel';
-import type { OpenFileState } from './components/InspectorPanel';
 import { IconButton } from './components/Mark';
 import PerformancePanel, { initialUsage } from './components/PerformancePanel';
 import { ProjectDialog } from './components/Projects';
@@ -26,8 +28,8 @@ import type { Conversation } from './utils/conversation';
 import {
   boundedTerminal,
   basename,
+  parentDir,
   buildActivitiesFromEvents,
-  HISTORY_WINDOW,
   LIVE_TRUNCATION_NOTICE,
   terminalResultNotices,
 } from './utils/sessionEvents';
@@ -68,6 +70,7 @@ export default function App() {
   const { session: current, input, attachments, running, status, terminal, command } = chat;
   const { metrics, queueSince, queueWaitMs, compaction } = chat;
   const activities = chat.activities ?? emptyActivities;
+  const modelReadOnly = current?.modelReadOnly ?? chat.modelReadOnly;
   const runningChats = new Set<string>();
   for (const [key, view] of conversations.chats) {
     if (view.running) runningChats.add(key);
@@ -88,8 +91,10 @@ export default function App() {
   const [computerKind, setComputerKind] = useState('desktop');
   const [previewImage, setPreviewImage] = useState('');
   const [performanceOpen, setPerformanceOpen] = useState(false);
-  const [historyStart, setHistoryStart] = useState(0);
-  const [chatAtBottom, setChatAtBottom] = useState(true);
+  const history = useHistoryWindow(activities, chatKey);
+  const { latest } = history;
+  const [findMode, setFindMode] = useState<FindMode | null>(null);
+  const bookmarkWrites = useRef(new Set<number>());
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [terminalBusy, setTerminalBusy] = useState(false);
   const [updateInstalling, setUpdateInstalling] = useState(false);
@@ -99,16 +104,11 @@ export default function App() {
 
   const shortcut = navigator.platform.toLowerCase().includes('mac') ? '⌘' : 'Ctrl';
 
-  const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const inspectionRevision = useRef(0);
   const editorRevision = useRef(0);
   const savingRevision = useRef<number | null>(null);
   const [saving, setSaving] = useState(false);
-  const chatFollowRef = useRef(true);
-  const chatScrollTopRef = useRef(0);
-  const chatResetFollowRef = useRef(false);
-  const historyAnchorRef = useRef<{ height: number; top: number } | null>(null);
   const turns = useRef(new Map<string, RunningTurn>());
   const bindingBusyRef = useRef(false);
   const navigationRevision = useRef(0);
@@ -162,11 +162,7 @@ export default function App() {
 
   const selectConversation = useCallback((key: string, activityCount = 0, restored?: Partial<Conversation>) => {
     navigationRevision.current += 1;
-    chatFollowRef.current = true;
-    chatResetFollowRef.current = true;
-    setChatAtBottom(true);
-    historyAnchorRef.current = null;
-    setHistoryStart(Math.max(0, activityCount - HISTORY_WINDOW));
+    latest(activityCount);
     setConversations(state => {
       const chats = new Map(state.chats);
       if (state.selected !== key && state.selected !== state.draft) {
@@ -175,11 +171,12 @@ export default function App() {
       if (restored) chats.set(key, { ...(chats.get(key) ?? emptyConversation), ...restored });
       return { ...state, selected: key, chats };
     });
-  }, []);
+  }, [latest]);
 
   useLayoutEffect(() => {
     inspectionRevision.current += 1;
     editorRevision.current += 1;
+    savingRevision.current = null;
     setSaving(false);
     setCurrentDir('.');
     setFiles(null);
@@ -217,33 +214,6 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [toast]);
 
-  useLayoutEffect(() => {
-    const output = scrollRef.current;
-    if (!output) return;
-    if (chatResetFollowRef.current) {
-      chatResetFollowRef.current = false;
-      chatFollowRef.current = true;
-      output.scrollTop = output.scrollHeight;
-      chatScrollTopRef.current = output.scrollTop;
-      return;
-    }
-    const anchor = historyAnchorRef.current;
-    if (anchor) {
-      output.scrollTop = anchor.top + output.scrollHeight - anchor.height;
-      chatScrollTopRef.current = output.scrollTop;
-      historyAnchorRef.current = null;
-      return;
-    }
-    if (!chatFollowRef.current) return;
-    const frame = requestAnimationFrame(() => {
-      if (chatFollowRef.current && scrollRef.current === output) {
-        output.scrollTop = output.scrollHeight;
-        chatScrollTopRef.current = output.scrollTop;
-      }
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [activities, chatKey, historyStart]);
-
   const startNewChat = useCallback(() => {
     if (bindingBusyRef.current) {
       notify('请先停止当前任务或终端命令，再新建会话');
@@ -269,10 +239,13 @@ export default function App() {
 
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
-      if (settings || projectDialog || sessionDialog) return;
+      if (settings || projectDialog || sessionDialog || updateInstalling || event.isComposing || document.querySelector('dialog[open]')) return;
       if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
       const key = event.key.toLowerCase();
-      if (key === 'n') {
+      if (event.shiftKey && (key === 'k' || key === 'f')) {
+        event.preventDefault();
+        setFindMode(key === 'k' ? 'messages' : 'code');
+      } else if (key === 'n') {
         event.preventDefault();
         startNewChat();
       } else if (key === 'k') {
@@ -288,7 +261,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [settings, projectDialog, sessionDialog, startNewChat, toggleSearch]);
+  }, [settings, projectDialog, sessionDialog, startNewChat, toggleSearch, updateInstalling]);
 
   function applyProjectSelection(result: { config: Config; projects: Project[] }) {
     setConfig(result.config);
@@ -397,13 +370,40 @@ export default function App() {
     );
   }
 
-  async function openSession(session: Session) {
+  const toggleBookmark = useCallback(async (item: Activity) => {
+    const { seq } = item;
+    if (!seq || bookmarkWrites.current.has(seq)) return;
+    bookmarkWrites.current.add(seq);
+    const bookmarked = !item.bookmarked;
+    try {
+      await api('set_message_bookmark', { sessionId: chatKey, seq, bookmarked });
+      updateConversation(chatKey, view => !view.activities ? view : ({
+        ...view, activities: view.activities.map(entry => entry.seq === seq ? { ...entry, bookmarked } : entry),
+      }));
+    } catch (error) {
+      notify(error);
+    } finally {
+      bookmarkWrites.current.delete(seq);
+    }
+  }, [chatKey, notify, updateConversation]);
+
+  async function openSession(session: Session, seq?: number) {
+    function reveal(list: Activity[]) {
+      if (seq === undefined) return;
+      const target = list.find(item => item.seq === seq);
+      if (target) history.jump(list, target);
+      else notify('暂时无法定位此消息，请重新打开会话后再试。');
+    }
+    if (chatKey === session.id) {
+      navigationRevision.current += 1;
+      reveal(activities);
+      return;
+    }
     if (bindingBusyRef.current) {
       notify('请等待当前操作完成后再切换会话');
       return;
     }
     const revision = ++navigationRevision.current;
-    if (chatKey === session.id) return;
     const needsSave = () => {
       const binding = visibleBinding.current;
       return binding.dirty && (session.workspace !== binding.workspace || session.deviceId !== binding.deviceId);
@@ -415,6 +415,7 @@ export default function App() {
     const cached = conversations.chats.get(session.id);
     if (cached?.activities) {
       selectConversation(session.id, cached.activities.length);
+      reveal(cached.activities);
       return;
     }
     try {
@@ -436,7 +437,9 @@ export default function App() {
         metrics: restored.metrics,
         queueWaitMs: restored.waitMs,
         compaction: restored.compaction,
+        checkpoint: restored.checkpoint,
       });
+      reveal(restored.list);
     } catch (error) {
       if (revision === navigationRevision.current) notify(error);
     }
@@ -643,11 +646,7 @@ export default function App() {
         chats: new Map(state.chats).set(chatKey, view),
       };
     });
-    chatFollowRef.current = true;
-    chatResetFollowRef.current = true;
-    setChatAtBottom(true);
-    historyAnchorRef.current = null;
-    setHistoryStart(Math.max(0, activities.length - HISTORY_WINDOW));
+    latest(activities.length);
 
     const pending: Json[] = [];
     const receivedDeltaTypes = new Set<string>();
@@ -681,7 +680,7 @@ export default function App() {
         const text = String(event.text || '');
         if (event.type === 'text_delta') answerLength += text.length;
         const last = pending.at(-1);
-        if (last?.type === event.type && last.callId === event.callId && last.stream === event.stream) {
+        if (last?.type === event.type && last.callId === event.callId && last.operationId === event.operationId && last.stream === event.stream) {
           last.text += text;
         } else {
           pending.push({ ...event, text });
@@ -711,7 +710,12 @@ export default function App() {
     try {
       let session = current;
       if (!session) {
-        const created = await api<Session>('create_session', { workspace, deviceId, connectionId: connection.id });
+        const created = await api<Session>('create_session', {
+          workspace, deviceId, connectionId: connection.id, ...(modelReadOnly && { modelReadOnly: true }),
+        });
+        if (modelReadOnly && created.modelReadOnly !== true) {
+          throw new Error('后端未确认只读模式，消息未发送。请更新应用。');
+        }
         session = created.title === '新会话' && !turn.stopRequested
           ? { ...created, title: input.trim() ? Array.from(input).slice(0, 30).join('') : '图片消息' }
           : created;
@@ -790,11 +794,15 @@ export default function App() {
     if (turn.started) await interruptTurn(turn);
   }
 
-  async function inspect(kind: string, path?: string) {
+  async function inspect(kind: string, path?: string, offset = 0) {
     const binding = ++inspectionRevision.current;
-    const targetPath = kind === 'files' ? path ?? '.' : undefined;
+    const targetPath = path ?? currentDir;
     setPanel(kind);
     setPanelOpen(true);
+    if (kind === 'task') {
+      setInspecting(false);
+      return;
+    }
     if (kind === 'files' && !file) editorRevision.current += 1;
     if (!workspace || !desktop) return;
     setInspecting(true);
@@ -807,11 +815,11 @@ export default function App() {
             : kind === 'desktop'
               ? `${computerKind}_observe`
               : 'file_list',
-        args: kind === 'files' ? { path: targetPath || '.', limit: 150 } : {},
+        args: kind === 'files' ? { path: targetPath, depth: 1, offset, limit: DIRECTORY_PAGE_SIZE } : {},
       });
       if (binding !== inspectionRevision.current) return;
       if (kind === 'files') {
-        setCurrentDir(targetPath || '.');
+        setCurrentDir(targetPath);
         setFiles(result);
       } else if (kind === 'diff') setDiffResult(result);
       else setInspection(pretty(result));
@@ -850,24 +858,34 @@ export default function App() {
     }
   }
 
-  async function readFile(path: string) {
+  async function readFile(path: string, jump?: { line: number; query: string }) {
+    if (visibleBinding.current.dirty || savingRevision.current !== null) {
+      notify('请先保存文件或放弃修改，再打开搜索结果。');
+      return;
+    }
     const revision = ++editorRevision.current;
     try {
-      const result = await api('execute_tool', {
-        sessionId: current?.id,
-        name: 'file_read',
-        args: { path, raw: true },
-      });
+      const snapshot = await readSnapshot(path, current?.id);
       if (revision !== editorRevision.current) return;
-      if (typeof result.content !== 'string' || result.has_more || result.text_truncated ||
-          typeof result.sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(result.sha256)) {
-        throw new Error('未收到完整文件或版本校验值，无法安全编辑。');
+      if (visibleBinding.current.dirty || savingRevision.current !== null) {
+        notify('当前文件有未保存的修改，已保留编辑内容。');
+        return;
       }
-      // Textareas normalize line endings. Restore uniform CRLF when writing Windows files.
-      const crlf = result.content.includes('\r\n') && !/(^|[^\r])\n|\r(?!\n)/.test(result.content);
-      const text = result.content.replace(/\r\n?/g, '\n');
-      setFile({ path, text, hash: result.sha256, crlf });
-      setFileText(text);
+      const match = jump ? locateMatch(snapshot.text, jump) : undefined;
+      if (jump && !match) notify('目标行已变化，请重新搜索确认位置。');
+      if (jump) {
+        inspectionRevision.current += 1;
+        setInspecting(false);
+        const folder = parentDir(path) ?? '.';
+        if (currentDir !== folder) {
+          setCurrentDir(folder);
+          setFiles(null);
+        }
+      }
+      setPanel('files');
+      setPanelOpen(true);
+      setFile({ ...snapshot, match });
+      setFileText(snapshot.text);
     } catch (error) {
       if (revision === editorRevision.current) notify(error);
     }
@@ -891,10 +909,13 @@ export default function App() {
         throw new Error('未收到保存后的版本校验值，请核对磁盘内容。');
       }
       // Advance only the saved baseline. The user may have continued typing.
-      setFile({ ...file, text: fileText, hash: result.sha256 });
+      setFile({ ...file, text: fileText, hash: result.sha256, match: undefined });
       notify('文件已保存');
     } catch (error) {
-      if (revision === editorRevision.current) notify(error);
+      if (revision === editorRevision.current) {
+        const message = error instanceof Error ? error.message : String(error);
+        notify(`${message}。草稿已保留，可点「对比」核对磁盘版本。`);
+      }
     } finally {
       if (savingRevision.current === revision) {
         savingRevision.current = null;
@@ -1010,6 +1031,19 @@ export default function App() {
     updateConversation(chatKey, view => ({ ...view, input }));
   }
 
+  function quoteSelection(snippet: string) {
+    updateConversation(chatKey, view => ({
+      ...view, input: `${view.input ? view.input + '\n\n' : ''}${snippet}\n\n`,
+    }));
+    const editor = inputRef.current;
+    requestAnimationFrame(() => {
+      if (!editor || editor !== inputRef.current) return;
+      editor.focus();
+      editor.setSelectionRange(editor.value.length, editor.value.length);
+      editor.scrollTop = editor.scrollHeight;
+    });
+  }
+
   function setCommand(command: string) {
     updateConversation(chatKey, view => ({ ...view, command }));
   }
@@ -1040,6 +1074,7 @@ export default function App() {
         runningChats={runningChats}
         onNewChat={startNewChat}
         onToggleSearch={toggleSearch}
+        onFind={() => setFindMode('messages')}
         onFilterChange={setFilter}
         onSelectWorkspace={() => void selectWorkspace()}
         onOpenProject={project => void openProject(project)}
@@ -1067,6 +1102,21 @@ export default function App() {
             <strong>{current?.title || '新会话'}</strong>
           </div>
           <div className="topbar-actions">
+            {(!current || modelReadOnly) && (
+              <button
+                type="button"
+                className="read-mode"
+                aria-label="模型只读"
+                aria-pressed={modelReadOnly}
+                disabled={!!current || running}
+                title={current ? '此会话已锁定为模型只读。手动操作仍可用。' : '仅允许模型检查文件、检索历史和记录任务。首次发送后锁定，手动操作仍可用。'}
+                onClick={() => updateConversation(chatKey, view => ({ ...view, modelReadOnly: !view.modelReadOnly }))}
+              >
+                {current ? <LockKeyhole size={13} /> : <ShieldCheck size={14} />}
+                模型只读
+                {!current && <i aria-hidden="true" />}
+              </button>
+            )}
             <IconButton
               label={panelOpen ? '隐藏详情' : '显示详情'}
               onClick={() => setPanelOpen(!panelOpen)}
@@ -1088,20 +1138,12 @@ export default function App() {
           <section className="conversation">
             <div
               className="conversation-scroll"
-              ref={scrollRef}
-              onScroll={event => {
-                const viewport = event.currentTarget;
-                const nearBottom =
-                  viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 64;
-                if (nearBottom || viewport.scrollTop !== chatScrollTopRef.current) {
-                  chatFollowRef.current = nearBottom;
-                  setChatAtBottom(nearBottom);
-                }
-                chatScrollTopRef.current = viewport.scrollTop;
-              }}
+              ref={history.scrollRef}
+              onScroll={history.handleScroll}
             >
               {activities.length === 0 ? (
                 <WelcomeView
+                  modelReadOnly={modelReadOnly}
                   modelConfigured={Boolean(modelId)}
                   workspaceConfigured={Boolean(workspace)}
                   onOpenModels={() => setSettings('models')}
@@ -1113,30 +1155,15 @@ export default function App() {
                 />
               ) : (
                 <div className="messages">
-                  {historyStart > 0 && (
-                    <button
-                      type="button"
-                      className="load-history"
-                      aria-label="加载更早记录"
-                      onClick={() => {
-                        const viewport = scrollRef.current;
-                        if (viewport) {
-                          historyAnchorRef.current = {
-                            height: viewport.scrollHeight,
-                            top: viewport.scrollTop,
-                          };
-                        }
-                        chatFollowRef.current = false;
-                        setChatAtBottom(false);
-                        setHistoryStart(start => Math.max(0, start - HISTORY_WINDOW));
-                      }}
-                    >
-                      加载更早记录 · {historyStart} 条
+                  {history.start > 0 && (
+                    <button type="button" className="load-history" aria-label="加载更早记录" onClick={history.earlier}>
+                      加载更早记录 · {history.start} 条
                     </button>
                   )}
-                  {activities.slice(historyStart).map(item => (
+                  {activities.slice(history.start, history.end).map(item => (
                     <ActivityCard
                       item={item}
+                      onBookmark={toggleBookmark}
                       onCheckOperation={checkOperation}
                       onRestoreDeleted={restoreDeleted}
                       restoreDisabled={
@@ -1145,6 +1172,11 @@ export default function App() {
                       key={item.id}
                     />
                   ))}
+                  {history.end !== undefined && (
+                    <button type="button" className="load-history" aria-label="加载较新记录" onClick={history.newer}>
+                      加载较新记录 · {activities.length - history.end} 条
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -1159,7 +1191,8 @@ export default function App() {
               projectBusy={projectBusy || restoreBusy}
               status={status}
               queueSince={queueSince}
-              chatAtBottom={chatAtBottom}
+              chatAtBottom={history.atBottom}
+              modelReadOnly={modelReadOnly}
               onInputChange={setInput}
               onAddImages={addImages}
               onRemoveAttachment={index =>
@@ -1170,20 +1203,27 @@ export default function App() {
               onSelectWorkspace={() => void selectWorkspace()}
               onSend={send}
               onStop={stop}
-              onJumpLatest={() => {
-                chatFollowRef.current = true;
-                setChatAtBottom(true);
-                const viewport = scrollRef.current;
-                if (viewport) {
-                  viewport.scrollTop = viewport.scrollHeight;
-                  chatScrollTopRef.current = viewport.scrollTop;
-                }
-              }}
+              onJumpLatest={() => latest(activities.length)}
             />
           </section>
 
           {panelOpen && (
             <InspectorPanel
+              chatKey={chatKey}
+              sessionId={current?.id}
+              onReview={(disk, draft) => {
+                editorRevision.current += 1;
+                setFile(disk);
+                setFileText(draft);
+                setDiffResult(null);
+                notify(disk.text === draft ? '编辑器已与磁盘同步' : '已采用草稿，尚未保存到磁盘');
+              }}
+              checkpoint={chat.checkpoint}
+              activities={activities}
+              onJump={item => history.jump(activities, item)}
+              onFind={() => setFindMode('code')}
+              onQuote={quoteSelection}
+              notify={notify}
               panel={panel}
               workspace={workspace}
               workspaceName={workspaceName}
@@ -1202,9 +1242,16 @@ export default function App() {
               onInspect={inspect}
               onSelectWorkspace={() => void selectWorkspace()}
               onReadFile={readFile}
-              onFileTextChange={setFileText}
+              onFileTextChange={next => {
+                if (file?.match) setFile({ ...file, match: undefined });
+                setFileText(next);
+              }}
               onSaveFile={saveFile}
-              onCloseFile={() => setFile(null)}
+              onCloseFile={() => {
+                editorRevision.current += 1;
+                setFile(null);
+                if (!files) void inspect('files', currentDir);
+              }}
               onComputerKindChange={kind => {
                 inspectionRevision.current += 1;
                 setInspecting(false);
@@ -1318,6 +1365,25 @@ export default function App() {
           <Loader2 size={18} className="spin" />
           正在安装更新，应用即将重启…
         </div>
+      )}
+
+      {findMode && (
+        <FindDialog
+          key={JSON.stringify([workspace, deviceId])}
+          initialMode={findMode}
+          scope={{ workspace, workspaceName, deviceId, deviceName }}
+          sessions={sessions}
+          sessionId={current?.id}
+          onClose={() => setFindMode(null)}
+          onOpenMessage={(session, seq) => {
+            setFindMode(null);
+            void openSession(session, seq);
+          }}
+          onOpenFile={(path, match) => {
+            setFindMode(null);
+            void readFile(path, match);
+          }}
+        />
       )}
 
       {settings && (

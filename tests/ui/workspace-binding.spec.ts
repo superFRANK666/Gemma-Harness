@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect, baseConfig, installDesktopFixture } from './fixtures';
+import { test, expect, baseConfig, installDesktopFixture, screenshot } from './fixtures';
 
 const workspaceA = '/tmp/binding-fixture-a';
 const workspaceB = '/tmp/binding-fixture-b';
@@ -37,6 +37,9 @@ async function bindingFixture(page: Page, initialWorkspace = workspaceA, history
       delayNext(tool: string) { delay = tool; },
       release() { if (!release) throw new Error('No delayed fixture response'); const finish = release; release = undefined; fixture.pending = false; finish(); },
       chooseDirectory(path: string) { nextDirectory = path; },
+      editDisk(content: string, hash: string) {
+        files.set(`${config.deviceId}|${config.workspace}`, { content, sha256: hash.repeat(64) });
+      },
     };
     target.__BINDING_FIXTURE__ = fixture;
     const invoke = target.__TAURI_INTERNALS__.invoke.bind(target.__TAURI_INTERNALS__);
@@ -273,4 +276,64 @@ test('changing settings cannot silently discard a dirty editor', async ({ page }
   await dialog.getByRole('button', { name: '取消', exact: true }).click();
   await expect(page.locator('.workspace-path')).toHaveText(workspaceA);
   await expect(page.getByLabel('文件编辑器')).toHaveValue('keep me');
+});
+
+async function editDisk(page: Page, content: string, hash: string) {
+  await page.evaluate(({ content, hash }) => {
+    const target = window as unknown as { __BINDING_FIXTURE__: { editDisk: (text: string, hash: string) => void } };
+    target.__BINDING_FIXTURE__.editDisk(content, hash);
+  }, { content, hash });
+}
+
+test('disk comparison merges disjoint edits only into a draft and checks the reviewed hash on save', async ({ page }) => {
+  await bindingFixture(page);
+  await editDisk(page, 'one\ntwo\nthree\n', 'a');
+  await openFile(page, 'one\ntwo\nthree\n');
+  const editor = page.getByRole('textbox', { name: '文件编辑器' });
+  await editor.fill('用户改动\ntwo\nthree\n');
+  await editDisk(page, 'one\r\ntwo\r\n另一端改动\r\n', 'b');
+  await editor.press('Control+s');
+  await expect(page.getByRole('alert')).toContainText('草稿已保留');
+  const compare = page.getByRole('button', { name: '对比磁盘版本' });
+  await compare.click();
+  const dialog = page.getByRole('dialog', { name: '对比磁盘版本' });
+  const result = dialog.getByRole('textbox', { name: '合并草稿' });
+  await expect(result).toHaveValue('用户改动\ntwo\n另一端改动\n');
+  await dialog.getByRole('button', { name: '定位首处差异' }).click();
+  expect(await result.evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart, el.selectionEnd))).toBe('用户改动');
+  await screenshot(page, 'editor-review');
+  await dialog.getByRole('button', { name: '我的原稿' }).click();
+  await expect(dialog.getByLabel('对照原文')).toHaveValue('用户改动\ntwo\nthree\n');
+  await dialog.getByRole('button', { name: '原始版本' }).click();
+  await expect(dialog.getByLabel('对照原文')).toHaveValue('one\ntwo\nthree\n');
+  await result.fill('临时修改');
+  await page.keyboard.press('Escape');
+  await expect(editor).toHaveValue('用户改动\ntwo\nthree\n');
+  await compare.click();
+  await dialog.getByRole('button', { name: '采用草稿' }).click();
+  await expect(editor).toHaveValue('用户改动\ntwo\n另一端改动\n');
+  expect(await writes(page)).toEqual([]);
+  await editor.press('Control+s');
+  await expect.poll(() => writes(page)).toHaveLength(1);
+  expect((await writes(page))[0]).toMatchObject({ expected_sha256: 'b'.repeat(64), content: '用户改动\r\ntwo\r\n另一端改动\r\n' });
+});
+
+test('overlapping edits require review and a second change on disk still prevents a stale write', async ({ page }) => {
+  await bindingFixture(page);
+  await openFile(page, 'LOCAL A original\n');
+  const editor = page.getByRole('textbox', { name: '文件编辑器' });
+  await editor.fill('first edit');
+  await editDisk(page, 'external edit', 'b');
+  await page.getByRole('button', { name: '对比磁盘版本' }).click();
+  const dialog = page.getByRole('dialog', { name: '对比磁盘版本' });
+  await expect(dialog.getByRole('status')).toContainText('改动范围有重叠');
+  await expect(dialog.getByLabel('合并草稿')).toHaveValue('first edit');
+  await expect(dialog.getByLabel('对照原文')).toHaveValue('external edit');
+  await dialog.getByLabel('合并草稿').fill('combined edit');
+  await editDisk(page, 'another external edit', 'c');
+  await dialog.getByRole('button', { name: '采用草稿' }).click();
+  await editor.press('Control+s');
+  await expect(page.getByRole('alert')).toContainText('草稿已保留');
+  await expect(editor).toHaveValue('combined edit');
+  expect(await writes(page)).toEqual([]);
 });

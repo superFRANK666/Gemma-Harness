@@ -1,3 +1,5 @@
+pub(crate) mod library;
+
 use anyhow::{bail, Context, Result};
 use harness_model::ChatMessage;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -17,6 +19,8 @@ pub struct Session {
     pub workspace: String,
     pub device_id: String,
     pub connection_id: String,
+    #[serde(default)]
+    pub model_read_only: bool,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -30,6 +34,23 @@ pub struct Project {
     pub device_id: String,
     pub created_at: String,
     pub updated_at: String,
+}
+
+const SESSION_SELECT: &str = "SELECT s.id,s.title,s.workspace,s.device_id,s.connection_id,
+    s.created_at,s.updated_at,r.session_id IS NOT NULL
+    FROM sessions s LEFT JOIN read_only_sessions r ON s.id=r.session_id";
+
+fn session_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Session> {
+    Ok(Session {
+        id: row.get(0)?,
+        title: row.get(1)?,
+        workspace: row.get(2)?,
+        device_id: row.get(3)?,
+        connection_id: row.get(4)?,
+        created_at: row.get(5)?,
+        updated_at: row.get(6)?,
+        model_read_only: row.get(7)?,
+    })
 }
 
 fn project_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Project> {
@@ -78,23 +99,12 @@ impl Store {
             |ctx| {
                 let source = ctx.get::<String>(0)?;
                 let needle = ctx.get::<String>(1)?;
-                let folded = source.to_lowercase();
-                let Some(offset) = folded.find(&needle) else {
-                    return Ok(0i64);
-                };
-                // SQLite substr uses character offsets, while Rust's find uses byte
-                // offsets. Case conversion may expand one source character.
-                let mut folded_bytes = 0usize;
-                for (index, ch) in source.chars().enumerate() {
-                    if folded_bytes >= offset {
-                        return Ok(index as i64 + 1);
-                    }
-                    folded_bytes += ch.to_lowercase().map(char::len_utf8).sum::<usize>();
-                    if folded_bytes > offset {
-                        return Ok(index as i64 + 1);
-                    }
-                }
-                Ok(source.chars().count() as i64 + 1)
+                // SQLite substr takes one-based character offsets, not UTF-8 byte offsets.
+                Ok(
+                    library::match_range(&source, &needle).map_or(0i64, |(start, _)| {
+                        source[..start].chars().count() as i64 + 1
+                    }),
+                )
             },
         )?;
         db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
@@ -102,6 +112,9 @@ impl Store {
           CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,session_id TEXT NOT NULL REFERENCES sessions(id),kind TEXT NOT NULL,payload TEXT NOT NULL,created_at TEXT NOT NULL);
           CREATE INDEX IF NOT EXISTS events_session ON events(session_id,seq);
           CREATE INDEX IF NOT EXISTS events_projection ON events(session_id,kind,seq);
+          CREATE TABLE IF NOT EXISTS read_only_sessions(session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE);
+          CREATE TABLE IF NOT EXISTS message_bookmarks(event_seq INTEGER PRIMARY KEY REFERENCES events(seq) ON DELETE CASCADE);
+          CREATE INDEX IF NOT EXISTS events_messages ON events(seq) WHERE kind='message';
           CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY CHECK(id=1),payload TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,name TEXT NOT NULL,workspace TEXT NOT NULL,device_id TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,UNIQUE(device_id,workspace));
           CREATE TABLE IF NOT EXISTS store_metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL);")?;
@@ -239,7 +252,9 @@ impl Store {
         save_setting_on(&self.db.lock().unwrap(), value)
     }
     pub fn create_session(&self, session: &Session) -> Result<()> {
-        self.db.lock().unwrap().execute(
+        let mut db = self.db.lock().unwrap();
+        let tx = db.transaction()?;
+        tx.execute(
             "INSERT INTO sessions VALUES(?1,?2,?3,?4,?5,?6,?7)",
             params![
                 session.id,
@@ -251,29 +266,32 @@ impl Store {
                 session.updated_at
             ],
         )?;
+        if session.model_read_only {
+            tx.execute(
+                "INSERT INTO read_only_sessions(session_id) VALUES(?1)",
+                [&session.id],
+            )?;
+        }
+        tx.commit()?;
         Ok(())
     }
     pub fn sessions(&self) -> Result<Vec<Session>> {
         let db = self.db.lock().unwrap();
-        let mut stmt = db.prepare("SELECT id,title,workspace,device_id,connection_id,created_at,updated_at FROM sessions ORDER BY updated_at DESC")?;
-        let rows = stmt.query_map([], |r| {
-            Ok(Session {
-                id: r.get(0)?,
-                title: r.get(1)?,
-                workspace: r.get(2)?,
-                device_id: r.get(3)?,
-                connection_id: r.get(4)?,
-                created_at: r.get(5)?,
-                updated_at: r.get(6)?,
-            })
-        })?;
+        let mut stmt = db.prepare(&format!("{SESSION_SELECT} ORDER BY s.updated_at DESC,s.id"))?;
+        let rows = stmt.query_map([], session_row)?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
     pub fn session(&self, id: &str) -> Result<Session> {
-        self.db.lock().unwrap().query_row(
-            "SELECT id,title,workspace,device_id,connection_id,created_at,updated_at FROM sessions WHERE id=?1",
-            [id], |r| Ok(Session { id:r.get(0)?,title:r.get(1)?,workspace:r.get(2)?,device_id:r.get(3)?,connection_id:r.get(4)?,created_at:r.get(5)?,updated_at:r.get(6)? })
-        ).optional()?.context("会话不存在")
+        self.db
+            .lock()
+            .unwrap()
+            .query_row(
+                &format!("{SESSION_SELECT} WHERE s.id=?1"),
+                [id],
+                session_row,
+            )
+            .optional()?
+            .context("会话不存在")
     }
     pub fn original_goal(&self, id: &str) -> Result<Option<String>> {
         let payload: Option<String> = self.db.lock().unwrap().query_row(
@@ -369,7 +387,9 @@ impl Store {
     pub fn events(&self, id: &str) -> Result<Vec<Value>> {
         let db = self.db.lock().unwrap();
         let mut stmt = db.prepare(
-            "SELECT seq,kind,payload,created_at FROM events WHERE session_id=?1 ORDER BY seq",
+            "SELECT e.seq,e.kind,e.payload,e.created_at,b.event_seq IS NOT NULL
+             FROM events e LEFT JOIN message_bookmarks b ON e.seq=b.event_seq
+             WHERE e.session_id=?1 ORDER BY e.seq",
         )?;
         let rows = stmt.query_map([id], |r| {
             Ok((
@@ -377,9 +397,17 @@ impl Store {
                 r.get::<_, String>(1)?,
                 r.get::<_, String>(2)?,
                 r.get::<_, String>(3)?,
+                r.get::<_, bool>(4)?,
             ))
         })?;
-        rows.map(|r| { let (seq,kind,payload,created_at)=r?; Ok(serde_json::json!({"seq":seq,"kind":kind,"payload":serde_json::from_str::<Value>(&payload)?,"createdAt":created_at})) }).collect()
+        rows.map(|row| {
+            let (seq,kind,payload,created_at,bookmarked) = row?;
+            let mut event = serde_json::json!({"seq":seq,"kind":kind,"payload":serde_json::from_str::<Value>(&payload)?,"createdAt":created_at});
+            if bookmarked {
+                event["bookmarked"] = Value::Bool(true);
+            }
+            Ok(event)
+        }).collect()
     }
     pub(crate) fn runtime_state(&self, id: &str, kind: &str) -> Result<Option<Value>> {
         let payload: Option<String> = self.db.lock().unwrap().query_row(
@@ -464,10 +492,135 @@ mod tests {
             title: "history".into(),
             workspace: workspace.into(),
             device_id: device_id.into(),
+            model_read_only: false,
             connection_id: "model".into(),
             created_at: "2026-01-01T00:00:00Z".into(),
             updated_at: "2026-01-01T00:00:00Z".into(),
         }
+    }
+
+    #[test]
+    fn message_library_is_scoped_literal_and_private() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("harness.sqlite");
+        let store = Store::open(&path)?;
+        for (id, workspace, device) in [
+            ("a", "/docs", "local"),
+            ("b", "/docs", "remote"),
+            ("c", "/other", "local"),
+        ] {
+            store.create_session(&project_test_session(id, workspace, device))?;
+            store.append(id,"message",&serde_json::json!({"role":"assistant","content":"🧭 İstanbul 大小写 100%_OK", "reasoning_content":"hidden"}))?;
+        }
+        let user = store.append("a", "message", &serde_json::json!({"role":"user","content":[
+            {"type":"text","text":"收藏一条"}, {"type":"image_url","image_url":{"url":"hidden"}},
+            {"type":"text","text":"[Saved image artifact: hidden]"}, {"type":"text","text":"真实内容"}
+        ]}))?;
+        let tool = store.append(
+            "a",
+            "message",
+            &serde_json::json!({"role":"tool","content":"hidden"}),
+        )?;
+        store.append("a","message",&serde_json::json!({"role":"assistant","content":null,"tool_calls":[{"name":"hidden"}]}))?;
+        store.append(
+            "a",
+            "context_compacted",
+            &serde_json::json!({"summary":"hidden"}),
+        )?;
+        let find = |args| library::search(&path, serde_json::from_value(args)?);
+        assert_eq!(
+            find(serde_json::json!({"query":"hidden"}))?["items"],
+            serde_json::json!([])
+        );
+        let all = find(serde_json::json!({"query":"大小写 100%_ok"}))?;
+        assert_eq!(all["items"].as_array().unwrap().len(), 3);
+        assert_eq!(all["items"][0]["snippet"]["matched"], "大小写 100%_OK");
+        let scoped = find(
+            serde_json::json!({"query":"i","project":{"workspace":"/docs","deviceId":"local"},"role":"assistant"}),
+        )?;
+        assert_eq!(scoped["items"].as_array().unwrap().len(), 1);
+        assert_eq!(scoped["items"][0]["snippet"]["matched"], "İ");
+        assert_eq!(scoped["items"][0]["sessionId"], "a");
+        for bad in [
+            serde_json::json!({"query":""}),
+            serde_json::json!({"query":"q","role":"tool"}),
+            serde_json::json!({"query":"q","beforeSeq":0}),
+            serde_json::json!({"query":"x".repeat(201)}),
+        ] {
+            assert!(find(bad).is_err());
+        }
+        assert!(store.set_bookmark("a", tool, true).is_err());
+        assert!(store.set_bookmark("b", user, true).is_err());
+        let previous = store.session("a")?.updated_at;
+        store.set_bookmark("a", user, true)?;
+        store.set_bookmark("a", user, true)?;
+        assert_eq!(store.session("a")?.updated_at, previous);
+        drop(store);
+        let store = Store::open(&path)?;
+        let saved = || find(serde_json::json!({"query":"","bookmarksOnly":true}));
+        assert_eq!(saved()?["items"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            saved()?["items"][0]["snippet"]["suffix"],
+            "收藏一条\n真实内容"
+        );
+        assert_eq!(store.events("a")?[1]["bookmarked"], true);
+        store.set_bookmark("a", user, false)?;
+        assert_eq!(saved()?["items"], serde_json::json!([]));
+        store.set_bookmark("a", user, true)?;
+        store.delete_session("a")?;
+        let count: i64 = store.db.lock().unwrap().query_row(
+            "SELECT COUNT(*) FROM message_bookmarks",
+            [],
+            |r| r.get(0),
+        )?;
+        assert_eq!(count, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn message_library_cursor_survives_empty_windows_and_concurrent_writes() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("harness.sqlite");
+        let store = Store::open(&path)?;
+        store.create_session(&project_test_session("a", "/docs", "local"))?;
+        let mut expected = Vec::new();
+        for i in 0..535 {
+            let hit = i < 35;
+            let seq = store.append(
+                "a",
+                "message",
+                &serde_json::json!({"role":"user","content":if hit {"needle"} else {"irrelevant"}}),
+            )?;
+            if hit {
+                expected.push(seq);
+            }
+        }
+        let page = |cursor| {
+            library::search(
+                &path,
+                serde_json::from_value(serde_json::json!({"query":"needle","beforeSeq":cursor}))?,
+            )
+        };
+        let first = page(Value::Null)?;
+        assert_eq!(first["items"], serde_json::json!([]));
+        assert_eq!(first["scanned"], 500);
+        store.append(
+            "a",
+            "message",
+            &serde_json::json!({"role":"user","content":"needle"}),
+        )?;
+        let second = page(first["nextBeforeSeq"].clone())?;
+        assert_eq!(second["items"].as_array().unwrap().len(), 24);
+        let third = page(second["nextBeforeSeq"].clone())?;
+        assert!(third["nextBeforeSeq"].is_null());
+        let actual: Vec<_> = [&second, &third]
+            .iter()
+            .flat_map(|p| p["items"].as_array().unwrap())
+            .map(|item| item["seq"].as_i64().unwrap())
+            .collect();
+        expected.reverse();
+        assert_eq!(actual, expected);
+        Ok(())
     }
 
     #[test]
@@ -651,6 +804,7 @@ mod tests {
             title: "x".into(),
             workspace: "/tmp".into(),
             device_id: "local".into(),
+            model_read_only: false,
             connection_id: "m".into(),
             created_at: "now".into(),
             updated_at: "now".into(),

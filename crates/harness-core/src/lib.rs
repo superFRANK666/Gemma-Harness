@@ -239,6 +239,7 @@ impl Harness {
                 workspace: config["workspace"].as_str().unwrap_or("").into(),
                 device_id: config["deviceId"].as_str().unwrap_or("local").into(),
                 connection_id: String::new(),
+                model_read_only: false,
                 created_at: String::new(),
                 updated_at: String::new(),
             }
@@ -753,6 +754,10 @@ impl Harness {
             "create_session" => {
                 let _binding = self.binding_gate.lock().await;
                 let cfg = self.config();
+                let model_read_only = match request.get("modelReadOnly") {
+                    None => false,
+                    Some(value) => value.as_bool().context("模型只读模式参数无效")?,
+                };
                 let workspace = request["workspace"]
                     .as_str()
                     .unwrap_or(cfg["workspace"].as_str().unwrap_or(""));
@@ -781,6 +786,7 @@ impl Harness {
                     title: "新会话".into(),
                     workspace: workspace.into(),
                     device_id: device_id.into(),
+                    model_read_only,
                     connection_id: request["connectionId"]
                         .as_str()
                         .unwrap_or(cfg["selectedConnectionId"].as_str().unwrap_or("lmstudio"))
@@ -790,6 +796,25 @@ impl Harness {
                 };
                 self.store.create_session(&session)?;
                 Ok(serde_json::to_value(session)?)
+            }
+            "search_messages" => {
+                let search = serde_json::from_value(request)?;
+                let path = self.dir.join("harness.sqlite");
+                static READERS: Semaphore = Semaphore::const_new(2);
+                let permit = READERS.acquire().await?;
+                tokio::task::spawn_blocking(move || {
+                    let _permit = permit;
+                    store::library::search(&path, search)
+                })
+                .await?
+            }
+            "set_message_bookmark" => {
+                self.store.set_bookmark(
+                    required(&request, "sessionId")?,
+                    request["seq"].as_i64().context("缺少消息序号")?,
+                    request["bookmarked"].as_bool().context("缺少收藏状态")?,
+                )?;
+                Ok(json!({"ok":true}))
             }
             "load_session" => {
                 let id = required(&request, "sessionId")?;

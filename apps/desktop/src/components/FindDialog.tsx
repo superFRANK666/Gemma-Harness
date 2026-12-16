@@ -1,0 +1,322 @@
+import WorkbenchDialog from './WorkbenchDialog';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowRight, Bookmark, ChevronLeft, ChevronRight, Copy, FileCode2,
+  Loader2, MessagesSquare, Search, X,
+} from 'lucide-react';
+import { api } from '../bridge';
+import type { Session } from '../types';
+import { basename } from '../utils/sessionEvents';
+
+const tabs = {
+  messages: { name: '消息', icon: MessagesSquare },
+  bookmarks: { name: '收藏', icon: Bookmark },
+  code: { name: '项目代码', icon: FileCode2 },
+};
+export type FindMode = keyof typeof tabs;
+
+type Scope = {
+  workspace: string;
+  deviceId: string;
+  deviceName: string;
+  workspaceName: string;
+};
+type MessageHit = {
+  seq: number;
+  sessionId: string;
+  bookmarked: boolean;
+  role: 'assistant' | 'user';
+  createdAt: string;
+  snippet: { prefix: string; matched: string; suffix: string };
+};
+type MessagePage = { items: MessageHit[]; nextBeforeSeq: number | null; scanned: number };
+type CodeHit = { path: string; line: number; text: string; preview_only?: boolean };
+type CodePage = {
+  matches: CodeHit[];
+  files_searched: number;
+  files_skipped: number;
+  complete: boolean;
+  scan_limit_reached: boolean;
+  match_limit_reached: boolean;
+  skipped_details?: { path: string; reason: string }[];
+};
+type OpenMessage = (session: Session, seq: number) => void;
+type OpenFile = (path: string, match: { line: number; query: string }) => void;
+
+const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
+
+function Hint({ children, loading = false }: { children: React.ReactNode; loading?: boolean }) {
+  return (
+    <div role="status" className="find-hint">
+      {loading && <Loader2 size={17} className="spin" />}
+      {children}
+    </div>
+  );
+}
+
+function Library({ bookmarksOnly, sessions, scope, onOpen }: {
+  bookmarksOnly: boolean;
+  sessions: Session[];
+  scope: Scope;
+  onOpen: OpenMessage;
+}) {
+  const [query, setQuery] = useState('');
+  const [role, setRole] = useState('');
+  const [local, setLocal] = useState(false);
+  const [cursors, setCursors] = useState<number[]>([]);
+  const [result, setResult] = useState<MessagePage | null>(null);
+  const [error, setError] = useState('');
+  const byId = useMemo(() => new Map(sessions.map(s => [s.id, s])), [sessions]);
+  const { workspace, deviceId, workspaceName, deviceName } = scope;
+  const beforeSeq = cursors.at(-1);
+  const ready = !!query.trim() || bookmarksOnly;
+
+  function reset() {
+    setResult(null);
+    setError('');
+    setCursors([]);
+  }
+
+  useEffect(() => {
+    if (!ready) return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      void api<MessagePage>('search_messages', {
+        query, bookmarksOnly, beforeSeq, role: role || undefined,
+        project: local ? { workspace, deviceId } : undefined,
+      }).then(page => {
+        if (active) setResult(page);
+      }).catch(reason => {
+        if (active) setError(errorText(reason));
+      });
+    }, beforeSeq || !query ? 0 : 220);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [ready, query, role, local, workspace, deviceId, bookmarksOnly, beforeSeq]);
+
+  return (
+    <>
+      <div className="find-field">
+        <Search size={17} />
+        <input type="search" maxLength={200} aria-label="检索消息正文" value={query}
+          placeholder={bookmarksOnly ? '在收藏中查找…' : '输入消息正文，不区分大小写…'}
+          onChange={e => { reset(); setQuery(e.target.value); }} />
+      </div>
+      <div className="find-options">
+        <select aria-label="消息来源" value={role} onChange={e => { reset(); setRole(e.target.value); }}>
+          <option value="">全部发言</option>
+          <option value="user">我的消息</option>
+          <option value="assistant">模型回复</option>
+        </select>
+        {workspace && (
+          <label title={workspace}>
+            <input type="checkbox" checked={local} onChange={e => { reset(); setLocal(e.target.checked); }} />
+            <span>仅当前项目 · {workspaceName} / {deviceName}</span>
+          </label>
+        )}
+      </div>
+      {!ready ? <Hint>检索本机保存的消息正文，不含推理过程、图片和工具输出。</Hint>
+        : error ? <Hint>{error}</Hint>
+        : !result ? <Hint loading>正在检索本机记录…</Hint>
+        : <>
+          <div className="find-results" key={beforeSeq ?? 'first'}>
+            {!result.items.length && (
+              <Hint>{result.nextBeforeSeq ? '本批没有匹配项，可继续查找更早的消息。'
+                : beforeSeq ? '已查到最早的记录，本批没有匹配项。'
+                : bookmarksOnly && !query && !local && !role ? '在消息右上角点击收藏图标，即可在这里查看。'
+                : '没有符合条件的消息'}</Hint>
+            )}
+            {result.items.map(hit => {
+              const session = byId.get(hit.sessionId);
+              return (
+                <button type="button" key={hit.seq} className="find-row"
+                  disabled={!session} onClick={() => session && onOpen(session, hit.seq)}>
+                  <span className="find-meta">
+                    {hit.bookmarked && <Bookmark size={12} fill="currentColor" aria-label="已收藏" />}
+                    <strong>{session?.title ?? '会话不可用'}</strong>
+                    <span>{hit.role === 'assistant' ? '模型' : '你'}</span>
+                    {session && <span title={session.workspace}>{basename(session.workspace)} · {session.deviceId === 'local' ? '本机' : '远端'}</span>}
+                    <time>{hit.createdAt.slice(0, 10)}</time>
+                  </span>
+                  <span className="find-snippet">{hit.snippet.prefix}<mark>{hit.snippet.matched}</mark>{hit.snippet.suffix}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="find-footer">
+            <span role="status">第 {cursors.length + 1} 批 · {result.items.length} 条匹配</span>
+            {!!cursors.length && <button type="button" onClick={() => {
+              setResult(null); setCursors(cursors.slice(0, -1));
+            }}><ChevronLeft size={13} /> 上一批</button>}
+            {result.nextBeforeSeq !== null && <button type="button" onClick={() => {
+              setResult(null); setCursors([...cursors, result.nextBeforeSeq!]);
+            }}>继续查找 <ChevronRight size={13} /></button>}
+          </div>
+        </>}
+    </>
+  );
+}
+
+function CodeSearch({ sessionId, scope, onOpen }: {
+  sessionId?: string;
+  scope: Scope;
+  onOpen: OpenFile;
+}) {
+  const [query, setQuery] = useState('');
+  const [glob, setGlob] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [copied, setCopied] = useState('');
+  const [result, setResult] = useState<CodePage | null>(null);
+  const active = useRef<string | null>(null);
+  const { workspace, workspaceName, deviceName } = scope;
+
+  function cancel() {
+    const operation = active.current;
+    active.current = null;
+    if (operation) void api('interrupt', { sessionId: operation }).catch(() => {});
+  }
+  useEffect(() => cancel, []);
+
+  function reset() {
+    cancel();
+    setBusy(false);
+    setError('');
+    setCopied('');
+    setResult(null);
+  }
+
+  async function search() {
+    if (!workspace || !query.trim() || active.current) return;
+    reset();
+    const operationId = crypto.randomUUID();
+    active.current = operationId;
+    setBusy(true);
+    try {
+      const response = await api<CodePage>('execute_tool', {
+        sessionId, operationId, name: 'file_search',
+        args: { path: '.', query, glob: glob.trim() || undefined, limit: 100 },
+      });
+      if (active.current !== operationId) return;
+      if (!Array.isArray(response?.matches) || response.matches.length > 100 ||
+          !response.matches.every(hit => hit && typeof hit.path === 'string' && typeof hit.text === 'string'
+            && Number.isSafeInteger(hit.line) && hit.line > 0) ||
+          typeof response.complete !== 'boolean' || !Number.isSafeInteger(response.files_searched) ||
+          (response.skipped_details != null && (!Array.isArray(response.skipped_details) ||
+            !response.skipped_details.every(item => item && typeof item.reason === 'string' &&
+              (item.path == null || typeof item.path === 'string'))))) {
+        throw new Error('未收到有效搜索结果，请检查执行设备连接。');
+      }
+      setResult(response);
+    } catch (reason) {
+      if (active.current === operationId) setError(errorText(reason));
+    } finally {
+      if (active.current === operationId) {
+        active.current = null;
+        setBusy(false);
+      }
+    }
+  }
+
+  async function copyLocation(location: string) {
+    try {
+      await navigator.clipboard.writeText(location);
+      setCopied(location);
+    } catch {
+      setCopied('无法写入剪贴板');
+    }
+  }
+
+  return (
+    <>
+      <form onSubmit={e => { e.preventDefault(); void search(); }}>
+        <div className="find-field">
+          <Search size={17} />
+          <input type="search" maxLength={120} aria-label="项目代码关键词" value={query}
+            placeholder="按原文查找，区分大小写…" onChange={e => { reset(); setQuery(e.target.value); }} />
+          {busy ? <button key="cancel" type="button" onClick={e => { e.preventDefault(); reset(); }}>取消搜索</button>
+            : <button type="submit" disabled={!workspace || !query.trim()}>查找 <ArrowRight size={14} /></button>}
+        </div>
+        <div className="find-options">
+          <span title={workspace}>{workspace ? `${workspaceName} / ${deviceName}` : '未选择项目'}</span>
+          <input value={glob} maxLength={180} aria-label="文件匹配模式"
+            placeholder="文件筛选，例如 **/*.ts" onChange={e => { reset(); setGlob(e.target.value); }} />
+        </div>
+      </form>
+      {!workspace ? <Hint>请先在工作台选择项目目录。</Hint>
+        : busy ? <Hint loading>正在搜索项目文件…</Hint>
+        : error ? <Hint>{error}</Hint>
+        : !result ? <Hint>按回车搜索磁盘上的文件。打开结果后，可将选区引用到草稿。</Hint>
+        : <>
+          <div className="find-results">
+            {!result.complete && (
+              <details className="find-incomplete">
+                <summary>检索不完整{result.match_limit_reached && ' · 已达匹配上限'}
+                  {result.scan_limit_reached && ' · 已达扫描上限'}
+                  {!!result.files_skipped && ` · 跳过 ${result.files_skipped} 个文件`}
+                </summary>
+                <p>请缩小文件范围，或核对未能完整搜索的文件。</p>
+                {result.skipped_details?.map((item, index) => <div key={index}>{item.path} · {item.reason}</div>)}
+              </details>
+            )}
+            {!result.matches.length && <Hint>{result.complete ? '在搜索范围内没有匹配行' : '在已检索的内容中未找到匹配行'}</Hint>}
+            {result.matches.map(hit => {
+              const location = `${hit.path}:${hit.line}`;
+              const index = hit.text.indexOf(query);
+              return (
+                <div className="find-code-row" key={location}>
+                  <button type="button" className="find-row" onClick={() => hit.preview_only
+                    ? void copyLocation(location) : onOpen(hit.path, { line: hit.line, query })}>
+                    <span className="find-meta"><FileCode2 size={13} /><strong title={location}>{location}</strong>
+                      {hit.preview_only && <span>大文件 · 点击复制位置</span>}
+                    </span>
+                    <code className="find-snippet">{index < 0 ? hit.text : <>
+                      {hit.text.slice(0, index)}<mark>{query}</mark>{hit.text.slice(index + query.length)}
+                    </>}</code>
+                  </button>
+                  <button type="button" className="icon-button" title="复制位置" aria-label={`复制位置 ${location}`}
+                    onClick={() => void copyLocation(location)}><Copy size={13} /></button>
+                </div>
+              );
+            })}
+          </div>
+          <div className="find-footer" role="status">
+            <span>已检索 {result.files_searched} 个文件 · {result.matches.length} 行匹配</span>
+            {copied && <span>{copied === '无法写入剪贴板' ? copied : '已复制位置'}</span>}
+          </div>
+        </>}
+      {workspace && <p className="find-scope">忽略 .git、node_modules、target、.venv、dist 和符号链接，最多显示 100 行。</p>}
+    </>
+  );
+}
+
+export default function FindDialog({ initialMode, scope, sessions, sessionId, onOpenFile, onOpenMessage, onClose }: {
+  initialMode: FindMode;
+  scope: Scope;
+  sessions: Session[];
+  sessionId?: string;
+  onOpenFile: OpenFile;
+  onOpenMessage: OpenMessage;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [mode, setMode] = useState(initialMode);
+  useLayoutEffect(() => {
+    ref.current?.querySelector<HTMLInputElement>('input[type=search]')?.focus();
+  }, [mode]);
+  return (
+    <WorkbenchDialog label="搜索与收藏" className="find-dialog" onClose={onClose}>
+      <div ref={ref} className="find-inner">
+        <div className="find-tabs" role="group" aria-label="查找范围">
+          {(Object.keys(tabs) as FindMode[]).map(key => {
+            const { name, icon: Icon } = tabs[key];
+            return <button type="button" aria-pressed={key === mode} key={key}
+              onClick={() => setMode(key)}><Icon size={15} />{name}</button>;
+          })}
+          <button type="button" className="icon-button" aria-label="关闭搜索" onClick={onClose}><X size={17} /></button>
+        </div>
+        {mode === 'code' ? <CodeSearch sessionId={sessionId} scope={scope} onOpen={onOpenFile} />
+          : <Library key={mode} bookmarksOnly={mode === 'bookmarks'} scope={scope} sessions={sessions} onOpen={onOpenMessage} />}
+      </div>
+    </WorkbenchDialog>
+  );
+}

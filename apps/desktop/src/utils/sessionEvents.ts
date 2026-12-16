@@ -1,3 +1,4 @@
+import { checkpointFrom, type Checkpoint } from './task';
 import { applyUsage, initialUsage, numberValue, readMetrics } from '../components/PerformancePanel';
 import type { CompactionInfo, ModelMetrics, UsageState } from '../components/PerformancePanel';
 import type { Activity, Json } from '../types';
@@ -54,6 +55,36 @@ export function terminalHasEmptyOutput(result: Json): boolean {
       || (result.stdout === '' && result.stderr === ''));
 }
 
+type ToolTone = 'running' | 'error' | 'warn' | 'done' | 'empty';
+
+export function toolState(item: Activity): { label: string; tone: ToolTone } {
+  const result = item.result as Json | undefined;
+  if (result?.notExecuted) {
+    return { label: result.loop_guard ? '重复调用已拦截' : '未执行', tone: 'warn' };
+  }
+  if (result?.indeterminate) return { label: '结果待确认', tone: 'warn' };
+  if (result?.cancelled) return { label: '已停止', tone: 'warn' };
+  if (result?.timed_out) return { label: '已超时', tone: 'error' };
+  if (
+    result?.isError ||
+    result?.error ||
+    (typeof result?.exit_code === 'number' && result.exit_code !== 0)
+  ) {
+    return { label: '执行失败', tone: 'error' };
+  }
+  if (item.running) return { label: '执行中', tone: 'running' };
+  if (result == null || result.requires_observation || result.exit_code === null) {
+    return { label: '结果待确认', tone: 'warn' };
+  }
+  if (item.name === 'terminal_run' && result && terminalHasEmptyOutput(result)) {
+    return { label: '已结束 · 无输出', tone: 'empty' };
+  }
+  return {
+    label: Number.isFinite(item.durationMs) ? `${item.durationMs} ms` : '已结束',
+    tone: 'done',
+  };
+}
+
 export function terminalCommand(raw?: string): string {
   if (!raw) return '';
   try {
@@ -97,13 +128,17 @@ export function extractUserMessageView(content: unknown): { text: string; images
   return { text: textParts.join('\n'), images };
 }
 
-/** Find the most recent tool activity matching callId (prefers still-running entries). */
-export function findLastToolIndex(list: Activity[], callId: unknown): number {
+/** Prefer the operation identity. Older providers may only supply a reused call ID. */
+export function findLastToolIndex(list: Activity[], callId: unknown, operationId?: unknown): number {
   const target = String(callId ?? '');
   let fallback = -1;
   for (let i = list.length - 1; i >= 0; i--) {
     const item = list[i];
     if (item.role !== 'tool') continue;
+    if (typeof operationId === 'string' && item.operationId) {
+      if (operationId === item.operationId) return i;
+      continue;
+    }
     if ((item.callId ?? item.id) === target) {
       if (item.running) return i;
       if (fallback === -1) fallback = i;
@@ -152,16 +187,18 @@ export function terminalResultNotices(result: Json, truncated: boolean, explainE
 }
 
 export function buildActivitiesFromEvents(
-  events: { kind: string; payload: Json }[],
+  events: { seq?: number; bookmarked?: boolean; kind: string; payload: Json }[],
   defaultContext: number,
 ): {
   list: Activity[];
+  checkpoint: Checkpoint | null;
   usage: UsageState;
   metrics: ModelMetrics | null;
   waitMs: number | null;
   compaction: CompactionInfo;
 } {
   const list: Activity[] = [];
+  let checkpoint: Checkpoint | null = null;
   let usage = initialUsage(defaultContext);
   let metrics: ModelMetrics | null = null;
   let waitMs: number | null = null;
@@ -169,6 +206,7 @@ export function buildActivitiesFromEvents(
 
   for (const event of events) {
     const p = event.payload;
+    if (event.kind === 'task_checkpoint') checkpoint = checkpointFrom(p);
     if (event.kind === 'activity' && (p.type === 'context_usage' || p.type === 'usage')) {
       usage = applyUsage(usage, p);
     }
@@ -202,6 +240,8 @@ export function buildActivitiesFromEvents(
         list.push({
           id: crypto.randomUUID(),
           role: p.role,
+          seq: event.seq,
+          bookmarked: event.bookmarked,
           text: view.text,
           images: view.images.length > 0 ? view.images : undefined,
         });
@@ -246,6 +286,7 @@ export function buildActivitiesFromEvents(
       list.push({
         id: crypto.randomUUID(),
         callId: String(p.callId),
+        operationId: typeof p.operationId === 'string' ? p.operationId : undefined,
         role: 'tool',
         name: String(p.name),
         text: '',
@@ -254,15 +295,16 @@ export function buildActivitiesFromEvents(
         deviceId: String(p.deviceId),
       });
     } else if (event.kind === 'activity' && p.type === 'tool_completed') {
-      const idx = findLastToolIndex(list, p.callId);
+      const idx = findLastToolIndex(list, p.callId, p.operationId);
       if (idx !== -1) {
         const item = list[idx];
         item.running = false;
         item.result = p.result;
+        if (typeof p.operationId === 'string') item.operationId = p.operationId;
         item.durationMs = Number(p.durationMs);
       }
     } else if (event.kind === 'activity' && p.type === 'tool_output') {
-      const idx = findLastToolIndex(list, p.callId);
+      const idx = findLastToolIndex(list, p.callId, p.operationId);
       if (idx !== -1) list[idx].text += String(p.text || '');
     } else if (event.kind === 'activity' && p.type === 'error') {
       list.push({ id: crypto.randomUUID(), role: 'status', text: String(p.message) });
@@ -272,11 +314,11 @@ export function buildActivitiesFromEvents(
   for (const item of list) {
     if (item.running) {
       item.running = false;
-      item.result = { status: '结果待确认，请检查实际状态' };
+      item.result = { indeterminate: true, operationId: item.operationId, status: '结果待确认，请检查实际状态' };
     }
   }
 
-  return { list, usage, metrics, waitMs, compaction };
+  return { list, checkpoint, usage, metrics, waitMs, compaction };
 }
 
 export interface DiffLine {

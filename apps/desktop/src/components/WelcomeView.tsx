@@ -16,7 +16,23 @@ const starterCards = [
   },
 ];
 
+const analysisCards = [
+  {
+    icon: <Code2 size={19} />,
+    title: '梳理项目结构',
+    sub: '找出启动入口和关键模块',
+    prompt: '请只读检查项目，梳理入口、模块关系和数据流，并列出对应文件位置。',
+  },
+  {
+    icon: <ShieldCheck size={19} />,
+    title: '审查代码质量',
+    sub: '定位边界条件和测试缺口',
+    prompt: '请只读检查项目中的异常处理和测试覆盖，按影响列出问题、相关文件和待验证的判断。',
+  },
+];
+
 export default function WelcomeView({
+  modelReadOnly,
   modelConfigured,
   workspaceConfigured,
   onOpenModels,
@@ -24,6 +40,7 @@ export default function WelcomeView({
   onChoosePrompt,
 }: {
   modelConfigured: boolean;
+  modelReadOnly: boolean;
   workspaceConfigured: boolean;
   onOpenModels: () => void;
   onSelectWorkspace: () => void;
@@ -41,9 +58,9 @@ export default function WelcomeView({
         <span>真正开始工作。</span>
       </h1>
       <p className="welcome-description">
-        为 Gemma 构建的编程与电脑操作工作台。
+        {modelReadOnly ? '模型可以查看项目文件、检索会话和记录任务。' : '为 Gemma 构建的编程与电脑操作工作台。'}
         <br />
-        连接你的模型，把想法交给工具。
+        {modelReadOnly ? '手动操作仍可用，读取的内容可能发送给所选模型。' : '连接你的模型，把想法交给工具。'}
       </p>
       <div className="setup-path">
         <button
@@ -67,7 +84,7 @@ export default function WelcomeView({
         </button>
       </div>
       <div className="starter-grid">
-        {starterCards.map(card => (
+        {(modelReadOnly ? analysisCards : starterCards).map(card => (
           <button
             type="button"
             className="starter-card"
