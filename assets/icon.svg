@@ -1,1 +1,28 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="18" fill="#1e2520"/><path d="M18 20v24m28-24v24M18 32h28" stroke="#c4d4ac" stroke-width="5" stroke-linecap="round"/><path d="m27 17 5-6 5 6m-10 30 5 6 5-6" fill="none" stroke="#c4d4ac" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="base" x1="0" y1="0" x2=".65" y2="1">
+      <stop stop-color="#293a40"/>
+      <stop offset=".56" stop-color="#19242c"/>
+      <stop offset="1" stop-color="#10141b"/>
+    </linearGradient>
+    <linearGradient id="edge" x1=".2" y1="0" x2=".85" y2="1">
+      <stop stop-color="#52686c"/>
+      <stop offset=".57" stop-color="#2e3b45"/>
+      <stop offset="1" stop-color="#1c2430"/>
+    </linearGradient>
+    <linearGradient id="mint" x1=".2" y1="0" x2=".8" y2="1">
+      <stop stop-color="#b3ffdf"/>
+      <stop offset=".55" stop-color="#83e7c2"/>
+      <stop offset="1" stop-color="#49bfa9"/>
+    </linearGradient>
+    <linearGradient id="bridge">
+      <stop stop-color="#399a8a"/>
+      <stop offset=".4" stop-color="#66d3b7"/>
+      <stop offset=".78" stop-color="#76debd"/>
+      <stop offset="1" stop-color="#50bda7"/>
+    </linearGradient>
+  </defs>
+  <rect x="5" y="5" width="118" height="118" rx="30" fill="url(#base)" stroke="url(#edge)" stroke-width="2"/>
+  <path d="M45 63 83 48v17L45 80Z" fill="url(#bridge)"/>
+  <path d="M28 39 46 32v57L28 96zM82 39l18-7v57l-18 7z" fill="url(#mint)"/>
+</svg>

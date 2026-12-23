@@ -1,4 +1,4 @@
-import { FolderOpen, Plus, Search, Settings2 } from 'lucide-react';
+import { FolderOpen, FolderPlus, Keyboard, Plus, Search, Settings2 } from 'lucide-react';
 import type { Project } from '../types';
 import { IconButton, Mark } from './Mark';
 import { ProjectList } from './Projects';
@@ -14,6 +14,7 @@ interface Props extends SessionProps {
   shortcut: string;
   onNewChat: () => void;
   onFind: () => void;
+  onShortcuts: () => void;
   onSelectWorkspace: () => void;
   onOpenProject: (project: Project) => void;
   onManageProject: (project: Project, action: 'rename' | 'remove') => void;
@@ -30,37 +31,46 @@ export default function Sidebar({
   shortcut,
   onNewChat,
   onFind,
+  onShortcuts,
   onSelectWorkspace,
   onOpenProject,
   onManageProject,
   onOpenSettings,
   ...sessions
 }: Props) {
+  const hasProject = !!(workspace || projects?.length);
   return (
     <aside
+      aria-label="项目与会话"
       className={`sidebar ${collapsed ? 'collapsed' : ''}`}
       inert={collapsed || inert || undefined}
       aria-hidden={collapsed || undefined}
     >
       <div className="traffic-space" data-tauri-drag-region />
-      <div className="brand">
+      <div className="brand" data-tauri-drag-region>
         <Mark small />
         <span>harness</span>
       </div>
       <button type="button" className="new-chat" onClick={onNewChat}>
-        <Plus size={17} /> 新会话 <kbd>{shortcut} N</kbd>
+        <Plus size={18} /> 新会话 <kbd>{shortcut} N</kbd>
       </button>
 
       <button type="button" className="nav-item" onClick={onFind} title="搜索会话标题、消息、收藏与项目代码">
         <Search size={16} />
-        搜索与收藏<span>{shortcut} K</span>
+        搜索与收藏<kbd>{shortcut} K</kbd>
       </button>
-      <div className="sidebar-section">
-        <span>项目</span>
-        <IconButton label="打开项目" onClick={onSelectWorkspace}>
-          <Plus size={14} />
-        </IconButton>
-      </div>
+      {hasProject ? (
+        <div className="sidebar-section">
+          <span>项目</span>
+          <IconButton label="打开项目" onClick={onSelectWorkspace}>
+            <Plus size={16} />
+          </IconButton>
+        </div>
+      ) : (
+        <button type="button" className="nav-item" onClick={onSelectWorkspace}>
+          <FolderPlus size={16} />打开项目
+        </button>
+      )}
       {projects !== null ? (
         <ProjectList
           projects={projects}
@@ -87,8 +97,11 @@ export default function Sidebar({
       <SessionList {...sessions} />
       <div className="sidebar-bottom">
         <button type="button" className="nav-item settings-nav" onClick={() => onOpenSettings('models')}>
-          <Settings2 size={16} /> 设置与连接 <span>{shortcut} ,</span>
+          <Settings2 size={16} /> 设置与连接 <kbd>{shortcut} ,</kbd>
         </button>
+        <IconButton label="键盘快捷键" hint={shortcut + ' /'} onClick={onShortcuts}>
+          <Keyboard size={17} />
+        </IconButton>
       </div>
     </aside>
   );

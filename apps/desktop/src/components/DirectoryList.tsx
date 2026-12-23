@@ -1,8 +1,19 @@
-import { ArrowLeft, FileCode2, Folder, FolderOpen } from 'lucide-react';
+import { ArrowLeft, Braces, ChevronRight, File, FileCode2, FileImage, FileText, Folder, FolderOpen, Settings2 } from 'lucide-react';
 import type { Inspector } from '../utils/useInspector';
 import { basename, parentDir } from '../utils/sessionEvents';
 import { DIRECTORY_PAGE_SIZE } from '../utils/editor';
 import type { Json } from '../types';
+
+function FileGlyph({ name }: { name: string }) {
+  const ext = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : '';
+  if (/^(json|jsonc|toml|yaml|yml)$/.test(ext)) return <Braces className="glyph-data" size={16} />;
+  if (/^(ts|tsx|js|jsx|mjs|py|rs|go|cpp|java|html|css|vue|svelte|swift)$/.test(ext))
+    return <FileCode2 className="glyph-code" size={16} />;
+  if (/^(png|jpeg|jpg|svg|webp|gif|avif)$/.test(ext)) return <FileImage className="glyph-image" size={16} />;
+  if (/^(md|txt|mdx|rst)$/.test(ext)) return <FileText className="glyph-text" size={16} />;
+  return name.startsWith('.') ? <Settings2 size={16} /> : <File size={16} />;
+}
+
 export default function DirectoryList({
   directory,
   workspaceName,
@@ -63,6 +74,7 @@ export default function DirectoryList({
               );
               const entryPath = String(entry.path || entry.name);
               const entryLabel = String(entry.name || entry.path);
+              const name = basename(entryLabel);
               return (
                 <button
                   type="button"
@@ -72,8 +84,9 @@ export default function DirectoryList({
                   aria-label={entryPath}
                   onClick={() => (isDir ? void list(entryPath) : void onReadFile(entryPath))}
                 >
-                  {isDir ? <Folder size={14} /> : <FileCode2 size={14} />}
-                  <span>{basename(entryLabel)}</span>
+                  {isDir ? <Folder size={16} className="glyph-folder" /> : <FileGlyph name={name} />}
+                  <span>{name}</span>
+                  {isDir && <ChevronRight size={13} className="file-enter" />}
                 </button>
               );
             })

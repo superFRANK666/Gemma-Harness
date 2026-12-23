@@ -8,7 +8,18 @@ export const LIVE_TRUNCATION_NOTICE =
   '\n[Live output preview truncated; check artifacts and output completeness.]\n';
 
 export const basename = (path: string) =>
-  path.split(/[\\/]/).filter(Boolean).pop() || '未选择项目';
+  path.split(/[\\/]/).filter(Boolean).pop() || path || '未选择项目';
+
+export function toolTarget(item: Activity) {
+  // Keep commands, tool output and file contents inside the original card.
+  if (!item.name?.startsWith('file_') || !item.args || item.args.length > 32_768) return '';
+  try {
+    const args: Json = JSON.parse(item.args);
+    return typeof args.path === 'string' ? args.path : '';
+  } catch {
+    return '';
+  }
+}
 
 export function parentDir(path: string): string | null {
   const parts = path.split(/[\\/]/).filter(Boolean);

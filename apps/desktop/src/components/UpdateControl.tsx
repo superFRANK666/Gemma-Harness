@@ -247,14 +247,17 @@ function UpdateStatus({ update, fromSettings }: { update: UpdateController; from
           <p>
             发现新版本 <strong>{version}</strong>
           </p>
-          <small>安装时应用会重启；请先保存编辑内容并结束正在运行的任务。</small>
+          <small>安装时应用会重启。请先保存编辑内容并结束正在运行的任务。</small>
         </>
       )}
       {phase === 'downloading' && (
-        <p role="status">
-          <Loader2 size={13} className="spin" /> 正在下载
-          {progress === null ? '…' : ` · ${progress}%`}
-        </p>
+        <div className="update-progress">
+          <p role="status">
+            <Loader2 size={13} className="spin" /> 正在下载
+            {progress === null ? '…' : ` · ${progress}%`}
+          </p>
+          <progress aria-label="更新下载进度" max={100} value={progress ?? undefined} />
+        </div>
       )}
       {phase === 'installing' && (
         <p role="status">
@@ -282,15 +285,6 @@ function UpdateStatus({ update, fromSettings }: { update: UpdateController; from
 
 export default function UpdateControl({ update }: { update: UpdateController }) {
   const { open, setOpen, phase } = update;
-
-  useEffect(() => {
-    if (!open || phase === 'installing') return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [open, phase, setOpen]);
 
   // Routine checks live in Settings. Keep the status bar for actionable states.
   if (phase === 'idle' || phase === 'current' || phase === 'checking' || phase === 'error') return null;

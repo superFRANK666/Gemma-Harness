@@ -1,6 +1,6 @@
 import { useCallback, useState, useRef, type RefObject } from 'react';
 import { api } from '../bridge';
-import type { Activity, Config, Json, Session } from '../types';
+import type { Activity, Config, Json, Session, Notify } from '../types';
 import { useHistoryWindow } from './useHistoryWindow';
 import { buildActivitiesFromEvents } from './sessionEvents';
 import {
@@ -17,7 +17,7 @@ export const sameProject = (a: WorkBinding, b: WorkBinding) =>
 export interface Navigation {
   bindingBusyRef: RefObject<boolean>;
   hasActiveWork: () => boolean;
-  notify: (error: unknown) => void;
+  notify: Notify;
 }
 
 export function useSessions({
@@ -209,7 +209,7 @@ export function useSessions({
         return { ...state, chats };
       });
       if (deletingCurrent) startNewChat();
-      notify('会话已删除');
+      notify('会话已删除', 'success');
       return;
     }
     await api('rename_session', { sessionId: session.id, title });
@@ -218,7 +218,7 @@ export function useSessions({
     updateConversation(session.id, view =>
       view.session ? { ...view, session: { ...view.session, title } } : view,
     );
-    notify('会话标题已更新');
+    notify('会话标题已更新', 'success');
   }
 
   async function exportSession(session: Session) {
@@ -235,7 +235,7 @@ export function useSessions({
       link.download = `harness-session-${session.id.slice(0, 8)}.json`;
       link.click();
       URL.revokeObjectURL(url);
-      notify('会话记录已导出');
+      notify('会话记录已导出', 'success');
     } catch (error) {
       notify(error);
     }

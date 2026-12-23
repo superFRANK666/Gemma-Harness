@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { Activity } from '../types';
+import { prefersReducedMotion } from '../appearance';
 import { HISTORY_WINDOW } from './sessionEvents';
 
 // A jump into an old conversation should mount one window, not the entire tail.
@@ -47,7 +48,7 @@ export function useHistoryWindow(activities: Activity[], chatKey: string) {
 
   function handleScroll() {
     const viewport = scrollRef.current;
-    if (!viewport) return;
+    if (!viewport || !activities.length) return;
     const nearBottom = !range.end && viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 64;
     if (nearBottom || viewport.scrollTop !== scrollTop.current) {
       follow.current = nearBottom;
@@ -61,6 +62,14 @@ export function useHistoryWindow(activities: Activity[], chatKey: string) {
     if (!output) return;
     const target = pending.current;
     pending.current = null;
+    if (!activities.length) {
+      // A welcome screen starts at its heading, even with a large type size.
+      output.scrollTop = scrollTop.current = 0;
+      follow.current = true;
+      anchor.current = null;
+      setAtBottom(true);
+      return;
+    }
     if (target) {
       if (target === 'latest') {
         output.scrollTop = output.scrollHeight;
@@ -77,7 +86,7 @@ export function useHistoryWindow(activities: Activity[], chatKey: string) {
             }
           });
           focus.scrollIntoView({ block: focus.clientHeight > output.clientHeight ? 'start' : 'center' });
-          if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          if (!prefersReducedMotion()) {
             item.animate([{ backgroundColor: 'var(--accent-dark)' }, { backgroundColor: 'transparent' }], 1700);
           }
         }
@@ -104,6 +113,20 @@ export function useHistoryWindow(activities: Activity[], chatKey: string) {
     });
     return () => cancelAnimationFrame(frame);
   }, [activities, chatKey, range]);
+
+  const hasMessages = activities.length > 0;
+  useLayoutEffect(() => {
+    const viewport = scrollRef.current;
+    if (!viewport || !hasMessages) return;
+    // Reflowing code and messages during a panel resize must not lose the live tail.
+    const observer = new ResizeObserver(() => {
+      if (!follow.current) return;
+      viewport.scrollTop = viewport.scrollHeight;
+      scrollTop.current = viewport.scrollTop;
+    });
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, [hasMessages]);
 
   return { scrollRef, atBottom, ...range, earlier, newer, latest, jump, handleScroll };
 }

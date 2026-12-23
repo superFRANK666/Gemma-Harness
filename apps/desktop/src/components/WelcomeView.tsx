@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
-import { ArrowRight, Code2, Cpu, FolderOpen, Globe2, History, Plus, ShieldCheck } from 'lucide-react';
-import { Mark } from './Mark';
+import { ArrowRight, Code2, Cpu, FolderOpen, Globe2, History, Plus, ShieldCheck, ArrowUpRight } from 'lucide-react';
+import WelcomeArt from './WelcomeArt';
 import type { Session } from '../types';
 
 const starterCards = [
@@ -85,13 +85,11 @@ export default function WelcomeView({
   if (!ready)
     return (
       <div className="welcome first-run">
-        <div className="welcome-emblem">
-          <Mark />
-        </div>
+        <WelcomeArt />
         <h1>{workspace ? '为项目选择模型' : modelConfigured ? '打开一个项目' : '开始使用 Harness'}</h1>
         <p className="welcome-description">
           {!modelConfigured && !workspace
-            ? '连接推理服务，选择要工作的项目目录。'
+            ? '连接模型，选择项目，即可开始第一次会话。'
             : workspace
               ? '选择本地模型或连接已有服务，即可开始会话。'
               : remoteDefault
@@ -100,16 +98,16 @@ export default function WelcomeView({
         </p>
         <div className="setup-path">
           {!modelConfigured && (
-            <button type="button" onClick={onOpenModels}>
-              <Cpu size={18} />
-              <span>配置模型</span>
+            <button type="button" onClick={onOpenModels} aria-label="配置模型">
+              <Cpu size={20} />
+              <span>配置模型<small>本地模型或 API 服务</small></span>
               <ArrowRight size={16} />
             </button>
           )}
           {!workspace && (
-            <button type="button" onClick={onSelectWorkspace}>
-              <FolderOpen size={18} />
-              <span>{remoteDefault ? '选择远端项目' : '选择项目'}</span>
+            <button type="button" onClick={onSelectWorkspace} aria-label={remoteDefault ? '选择远端项目' : '选择项目'}>
+              <FolderOpen size={20} />
+              <span>{remoteDefault ? '选择远端项目' : '选择项目'}<small>{remoteDefault ? '浏览共享目录' : '打开本机工作目录'}</small></span>
               <ArrowRight size={16} />
             </button>
           )}
@@ -123,16 +121,16 @@ export default function WelcomeView({
 
   return (
     <div className="welcome project-home">
-      <div className="home-kicker">
-        <FolderOpen size={16} />
-        当前项目
+      <div className="project-intro">
+        <WelcomeArt compact />
+        <div className="home-kicker"><FolderOpen size={15} />当前项目</div>
+        <h1 title={workspace}>{workspaceName || workspace}</h1>
+        <p className="welcome-description">
+          {modelReadOnly
+            ? '模型只读，可检索文件和会话。手动编辑与终端仍可用。'
+            : '描述任务，或选择下方示例插入草稿。'}
+        </p>
       </div>
-      <h1 title={workspace}>{workspaceName || workspace}</h1>
-      <p className="welcome-description">
-        {modelReadOnly
-          ? '模型只读，可检索文件和会话。手动编辑与终端仍可用。'
-          : '描述任务，或选择下方示例插入草稿。'}
-      </p>
       <h2>示例任务</h2>
       <div className="starter-grid">
         {(modelReadOnly ? analysisCards : starterCards).map(({ icon: Icon, title, sub, prompt }) => (
@@ -165,6 +163,7 @@ export default function WelcomeView({
               <History size={14} />
               <span>{item.title}</span>
               <time>{item.updatedAt.slice(0, 10)}</time>
+              <ArrowUpRight size={15} />
             </button>
           ))}
         </section>

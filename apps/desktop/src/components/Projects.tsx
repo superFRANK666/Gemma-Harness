@@ -18,13 +18,14 @@ export function ProjectList({
   onOpen: (project: Project) => void;
   onManage: (project: Project, action: 'rename' | 'remove') => void;
 }) {
-  const { menu, setMenu, root } = useListMenu();
+  const { menu, setMenu, root, navigate } = useListMenu();
   return (
-    <div className="project-list" ref={root} aria-label="项目列表">
+    <div className="project-list" ref={root} role="group" aria-label="项目列表">
       {projects.map(project => (
-        <div className="project-row" key={project.id}>
+        <div className="project-row" key={project.id} onKeyDown={event => navigate(event, project.id)}>
           <button
             className={`project-item ${workspace === project.workspace && deviceId === project.deviceId ? 'selected' : ''}`}
+            aria-current={(workspace === project.workspace && deviceId === project.deviceId) || undefined}
             disabled={disabled}
             title={project.workspace}
             onClick={() => {
@@ -46,7 +47,7 @@ export function ProjectList({
             <MoreHorizontal size={15} />
           </button>
           {menu === project.id && (
-            <div className="project-menu" role="menu" aria-label={`项目操作 ${project.name}`}>
+            <div className="project-menu" data-menu role="menu" aria-label={`项目操作 ${project.name}`}>
               <button
                 role="menuitem"
                 onClick={() => {

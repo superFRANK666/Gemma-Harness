@@ -205,6 +205,7 @@ export default function TerminalPanel({
             }
           }}
           onKeyDown={e => {
+            if (e.nativeEvent.isComposing) return;
             if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'l') {
               e.preventDefault();
               if (!terminalBusy) onClearTerminal();

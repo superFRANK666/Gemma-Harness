@@ -5,16 +5,20 @@ import {
   ChevronRight,
   LockKeyhole,
   ShieldCheck,
-  Menu,
+  Maximize2,
+  Minimize2,
+  PanelLeft,
+  PanelRightOpen,
   Monitor,
   PanelRightClose,
-  Unplug,
+  CircleCheck,
+  TriangleAlert,
   Loader2,
   X,
 } from 'lucide-react';
 import { api, desktop, stream } from './bridge';
 import { defaultConfig } from './types';
-import type { Activity, Config, ImageAttachment, Json, Session, Snapshot } from './types';
+import type { Activity, Config, ImageAttachment, Json, Notice, Notify, Session, Snapshot } from './types';
 import { applyAppearance } from './appearance';
 import ActivityCard from './components/ActivityCard';
 import Composer from './components/Composer';
@@ -28,6 +32,7 @@ import { initialUsage } from './components/PerformancePanel';
 import EntryDialog from './components/EntryDialog';
 import Settings from './components/Settings';
 import Sidebar from './components/Sidebar';
+import ShortcutGuide from './components/ShortcutGuide';
 import TerminalPanel from './components/TerminalPanel';
 import { useAppUpdates } from './components/UpdateControl';
 import WelcomeView from './components/WelcomeView';
@@ -52,9 +57,22 @@ type RunningTurn = {
 export default function App() {
   const [config, setConfig] = useState<Config>(structuredClone(defaultConfig));
   const [restoreBusy, setRestoreBusy] = useState(false);
-  const [settings, setSettings] = useState<string | null>(null);
-  const [toast, setToast] = useState('');
+  const [settings, selectSettings] = useState<string | null>(null);
+  const settingsOpener = useRef<HTMLElement | null>(null);
+  const setSettings = useCallback((tab: string | null) => {
+    if (tab && document.activeElement instanceof HTMLElement) settingsOpener.current = document.activeElement;
+    selectSettings(tab);
+  }, []);
+  useLayoutEffect(() => {
+    if (settings || !settingsOpener.current) return;
+    settingsOpener.current.focus({ preventScroll: true });
+    settingsOpener.current = null;
+  }, [settings]);
+  const [toast, setToast] = useState<Notice | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [focusMode, setFocusMode] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const showSidebar = sidebarOpen && !focusMode;
   const [quotingFile, setQuotingFile] = useState(false);
   const [findMode, setFindMode] = useState<FindMode | 'quote' | null>(null);
   const [terminalOpen, setTerminalOpen] = useState(false);
@@ -62,6 +80,9 @@ export default function App() {
   const shortcut = navigator.platform.toLowerCase().includes('mac') ? '⌘' : 'Ctrl';
 
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    if (focusMode) inputRef.current?.focus({ preventScroll: true });
+  }, [focusMode]);
   const turns = useRef(new Map<string, RunningTurn>());
   const bindingBusyRef = useRef(false);
   const settingsDirtyRef = useRef(true);
@@ -74,10 +95,9 @@ export default function App() {
   const configRef = useRef(config);
   configRef.current = config;
 
-  const notify = useCallback(
-    (error: unknown) => setToast(error instanceof Error ? error.message : String(error)),
-    [],
-  );
+  const notify = useCallback<Notify>((value, tone = 'warning') => {
+    setToast({ message: value instanceof Error ? value.message : String(value), tone });
+  }, []);
   const {
     sessions,
     setSessions,
@@ -140,6 +160,7 @@ export default function App() {
   const modelId = connection?.model?.trim() || '';
   const usage = chat.usage ?? initialUsage(connection?.contextLength || 8192);
   const inspector = useInspector({
+    focusMode,
     workspace,
     deviceId,
     sessionId: current?.id,
@@ -190,7 +211,7 @@ export default function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(''), 7000);
+    const timer = setTimeout(() => setToast(null), toast.tone === 'success' ? 3200 : 7000);
     return () => clearTimeout(timer);
   }, [toast]);
 
@@ -205,9 +226,20 @@ export default function App() {
         document.querySelector('dialog[open]')
       )
         return;
+      if (event.defaultPrevented) return;
+      if (event.key === 'Escape' && focusMode) {
+        setFocusMode(false);
+        return;
+      }
       if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
       const key = event.key.toLowerCase();
-      if (event.shiftKey && (key === 'k' || key === 'f')) {
+      if (event.shiftKey && key === 'e') {
+        event.preventDefault();
+        if (!event.repeat) setFocusMode(v => !v);
+      } else if (key === '/') {
+        event.preventDefault();
+        setShortcutsOpen(true);
+      } else if (event.shiftKey && (key === 'k' || key === 'f')) {
         event.preventDefault();
         setFindMode(key === 'k' ? 'messages' : 'code');
       } else if (key === 'n') {
@@ -218,7 +250,8 @@ export default function App() {
         setFindMode('titles');
       } else if (key === 'b') {
         event.preventDefault();
-        setSidebarOpen(v => !v);
+        setSidebarOpen(!showSidebar);
+        setFocusMode(false);
       } else if (event.key === ',') {
         event.preventDefault();
         setSettings('models');
@@ -226,7 +259,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [settings, projectDialog, sessionDialog, startNewChat, updateInstalling]);
+  }, [settings, projectDialog, sessionDialog, startNewChat, updateInstalling, showSidebar, focusMode, setSettings]);
 
   const checkOperation = useCallback(
     (itemId: string, operationId: string) => {
@@ -615,6 +648,7 @@ export default function App() {
     if (kind === 'quote') return setFindMode('quote');
     const editor = inspector.editorRef.current;
     if (!editor || !file) {
+      setFocusMode(false);
       setPanelOpen(true);
       inspector.setPanel('files');
       notify('打开项目文件并选中代码后，可引用选区。');
@@ -633,9 +667,9 @@ export default function App() {
   }
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-focus={focusMode || undefined} data-mac={shortcut === '⌘' || undefined}>
       <Sidebar
-        collapsed={!sidebarOpen}
+        collapsed={!showSidebar}
         inert={updateInstalling || !!settings || !!projectDialog || !!sessionDialog}
         projects={projects}
         sessions={sessions}
@@ -647,6 +681,7 @@ export default function App() {
         busy={anyRunning || terminalBusy || projectBusy || restoreBusy}
         runningChats={runningChats}
         onNewChat={startNewChat}
+        onShortcuts={() => setShortcutsOpen(true)}
         onFind={() => setFindMode('titles')}
         onSelectWorkspace={() => void openProject()}
         onOpenProject={project => void openProject(project)}
@@ -664,16 +699,26 @@ export default function App() {
         <header className="topbar" data-tauri-drag-region>
           <div className="breadcrumb">
             <IconButton
-              label={sidebarOpen ? '收起侧边栏' : '展开侧边栏'}
-              active={!sidebarOpen}
-              onClick={() => setSidebarOpen(v => !v)}
+              label={showSidebar ? '收起侧边栏' : '展开侧边栏'}
+              hint={shortcut + ' B'}
+              onClick={() => {
+                setSidebarOpen(!showSidebar);
+                setFocusMode(false);
+              }}
             >
-              <Menu size={16} />
+              <PanelLeft size={17} />
             </IconButton>
             <span title={workspace || undefined}>{workspace ? workspaceName : '工作台'}</span>
             <ChevronRight size={13} />
-            <strong>{current?.title || '新会话'}</strong>
+            {activities.length
+              ? <h1 title={current?.title}>{current?.title || '新会话'}</h1>
+              : <strong title={current?.title}>{current?.title || '新会话'}</strong>}
           </div>
+          {!desktop && (
+            <div className="preview-banner" title="模型与系统工具在桌面应用中连接">
+              <Monitor size={14} /> 桌面界面预览 <span>模型与系统工具在桌面应用中连接</span>
+            </div>
+          )}
           <div className="topbar-actions">
             {(!current || modelReadOnly) && (
               <button
@@ -697,24 +742,34 @@ export default function App() {
               </button>
             )}
             <IconButton
-              label={panelOpen ? '隐藏详情' : '显示详情'}
-              onClick={() => setPanelOpen(!panelOpen)}
-              active={panelOpen}
+              label={focusMode ? '退出专注模式' : '进入专注模式'}
+              hint={shortcut + ' Shift E'}
+              active={focusMode}
+              onClick={() => setFocusMode(v => !v)}
             >
-              <PanelRightClose size={17} />
+              {focusMode ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
+            </IconButton>
+            <IconButton
+              label={panelOpen && !focusMode ? '隐藏详情' : '显示详情'}
+              onClick={() => {
+                setFocusMode(false);
+                setPanelOpen(focusMode || !panelOpen);
+              }}
+              active={panelOpen && !focusMode}
+            >
+              {panelOpen && !focusMode ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}
             </IconButton>
           </div>
         </header>
 
-        {!desktop && (
-          <div className="preview-banner">
-            <Monitor size={13} /> 桌面界面预览 <span>模型与系统工具在桌面应用中连接</span>
-          </div>
-        )}
-
         <div className="work-area">
           <section className="conversation">
-            <div className="conversation-scroll" ref={history.scrollRef} onScroll={history.handleScroll}>
+            <div
+              className="conversation-scroll"
+              ref={history.scrollRef}
+              data-follow={history.atBottom || undefined}
+              onScroll={history.handleScroll}
+            >
               {activities.length === 0 ? (
                 <WelcomeView
                   modelReadOnly={modelReadOnly}
@@ -860,6 +915,7 @@ export default function App() {
         </div>
       )}
 
+      {shortcutsOpen && <ShortcutGuide modifier={shortcut} onClose={() => setShortcutsOpen(false)} />}
       {quotingFile && (
         <FileQuoteDialog
           key={chatKey}
@@ -893,6 +949,7 @@ export default function App() {
           }}
           onOpenFile={(path, match) => {
             setFindMode(null);
+            setFocusMode(false);
             void readFile(path, match);
           }}
         />
@@ -934,10 +991,10 @@ export default function App() {
       )}
 
       {toast && (
-        <div role="alert" className="toast">
-          <Unplug size={16} />
-          <span>{toast}</span>
-          <button type="button" aria-label="关闭提示" onClick={() => setToast('')}>
+        <div role={toast.tone === 'success' ? 'status' : 'alert'} className={'toast ' + toast.tone}>
+          {toast.tone === 'success' ? <CircleCheck size={17} /> : <TriangleAlert size={17} />}
+          <span>{toast.message}</span>
+          <button type="button" aria-label="关闭提示" onClick={() => setToast(null)}>
             <X size={14} />
           </button>
         </div>

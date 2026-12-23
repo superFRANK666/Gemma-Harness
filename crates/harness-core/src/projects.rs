@@ -16,14 +16,18 @@ pub(crate) fn normalize_appearance(value: &Value) -> Value {
             .map(|n| n.clamp(low, high))
             .unwrap_or(default)
     }
-    json!({
+    let mut appearance = json!({
         "theme":choice(value,"theme", &["dark","light","system"],"dark"),
         "accent":choice(value,"accent", &["sage","blue","violet","amber"],"sage"),
         "fontFamily":choice(value,"fontFamily", &["system","sans","serif"],"system"),
         "fontSize":size(value,"fontSize",11,18,13),
         "codeFontFamily":choice(value,"codeFontFamily", &["system","mono"],"system"),
         "codeFontSize":size(value,"codeFontSize",10,18,12)
-    })
+    });
+    if value["reduceMotion"] == true {
+        appearance["reduceMotion"] = Value::Bool(true);
+    }
+    appearance
 }
 
 impl Harness {
@@ -160,6 +164,17 @@ impl Harness {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reduce_motion_requires_an_explicit_opt_in() {
+        let saved = normalize_appearance(&json!({"reduceMotion": true}));
+        assert_eq!(saved["reduceMotion"], true);
+        for value in [json!(false), json!("true"), Value::Null] {
+            assert!(normalize_appearance(&json!({"reduceMotion": value}))
+                .get("reduceMotion")
+                .is_none());
+        }
+    }
+
     #[test]
     fn appearance_values_are_bounded_and_unknown_keys_are_ignored() {
         let value = normalize_appearance(

@@ -1,9 +1,14 @@
+import { useMultilineInput } from '../utils/useMultilineInput';
+import WorkbenchDialog from './WorkbenchDialog';
+import { IconButton } from './Mark';
 import { useListMenu } from '../utils/useListMenu';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { ClipboardEvent, DragEvent, RefObject } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  ChevronDown,
+  ImageUp,
   FileCode2,
   MessagesSquare,
   Quote,
@@ -17,6 +22,29 @@ import {
 import type { ImageAttachment } from '../types';
 import { basename, formatBytes } from '../utils/sessionEvents';
 import { QueueElapsed } from './PerformancePanel';
+
+function messageHint(workspace: string) {
+  if (!workspace) return '描述你的任务，或先连接模型、选择项目…';
+  const name = basename(workspace);
+  const chars = Array.from(name);
+  // Keep both ends so folders with a common prefix remain distinguishable.
+  const label = chars.length > 12 ? chars.slice(0, 6).join('') + '…' + chars.slice(-5).join('') : name;
+  return '向 Gemma 描述任务 · ' + label;
+}
+
+const contextOptions = [
+  { id: 'file', label: '引用项目文件', icon: FileCode2, hint: '预览文件后插入草稿' },
+  { id: 'selection', label: '引用代码选区', icon: Quote, hint: '插入编辑器中的选区' },
+  { id: 'image', label: '添加图片', icon: ImagePlus, hint: '选择或粘贴 PNG、JPEG' },
+  { id: 'quote', label: '引用历史消息', icon: MessagesSquare, hint: '从消息或收藏中选择' },
+] as const;
+
+function fitDraft(el: HTMLTextAreaElement) {
+  el.style.height = '';
+  if (!el.value) return;
+  el.style.height = 'auto';
+  el.style.height = el.scrollHeight + 'px';
+}
 
 export default function Composer({
   inputRef,
@@ -57,7 +85,8 @@ export default function Composer({
   onStop: () => Promise<void>;
   onJumpLatest: () => void;
 }) {
-  const { root, menu, setMenu } = useListMenu();
+  useMultilineInput(inputRef);
+  const { root, menu, setMenu, navigate } = useListMenu();
   function choose(kind: 'image' | 'file' | 'selection' | 'quote') {
     setMenu(null);
     if (kind === 'image') imageInputRef.current?.click();
@@ -66,16 +95,23 @@ export default function Composer({
   const imageInputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
 
+  const [preview, setPreview] = useState<ImageAttachment | null>(null);
+  useLayoutEffect(() => {
+    if (inputRef.current) fitDraft(inputRef.current);
+  }, [input, inputRef]);
+
   useLayoutEffect(() => {
     const el = inputRef.current;
     if (!el) return;
-    if (!input) {
-      el.style.height = '';
-      return;
-    }
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(220, el.scrollHeight)}px`;
-  }, [input, inputRef]);
+    let width = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (width === el.clientWidth) return;
+      width = el.clientWidth;
+      fitDraft(el);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [inputRef]);
 
   function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>) {
     const items = event.clipboardData?.items;
@@ -94,20 +130,18 @@ export default function Composer({
   }
 
   function handleDragOver(event: DragEvent<HTMLDivElement>) {
-    if (running) return;
     if (event.dataTransfer?.types?.includes('Files')) {
       event.preventDefault();
-      setDragging(true);
+      if (!running) setDragging(true);
     }
   }
 
   function handleDrop(event: DragEvent<HTMLDivElement>) {
     setDragging(false);
-    if (running) return;
     const files = Array.from(event.dataTransfer?.files || []);
     if (files.length > 0) {
       event.preventDefault();
-      void onAddImages(files);
+      if (!running) void onAddImages(files);
     }
   }
 
@@ -123,18 +157,17 @@ export default function Composer({
         <div
           className={`composer ${running ? 'is-running' : ''} ${dragging ? 'is-dragging' : ''}`}
           onDragOver={handleDragOver}
-          onDragLeave={() => setDragging(false)}
+          onDragLeave={e => {
+            if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setDragging(false);
+          }}
           onDrop={handleDrop}
         >
+          {dragging && <div className="drop-hint"><ImageUp size={22} />松开以添加图片</div>}
           <textarea
             ref={inputRef}
             aria-label="消息"
             title="Enter 发送，Shift + Enter 换行"
-            placeholder={
-              workspace
-                ? `向 Gemma 描述任务，工作目录：${basename(workspace)}…`
-                : '描述你的任务，或先连接模型、选择项目…'
-            }
+            placeholder={messageHint(workspace)}
             value={input}
             onChange={e => onInputChange(e.target.value)}
             onPaste={handlePaste}
@@ -144,17 +177,24 @@ export default function Composer({
                 void onSend();
               }
             }}
-            rows={3}
+            rows={2}
           />
           {attachments.length > 0 && (
             <div className="composer-attachments">
               {attachments.map((image, index) => (
                 <span className="attachment-chip" key={`${image.name}-${index}`}>
-                  <img src={image.dataUrl} alt="" className="attachment-thumb" />
-                  <span className="attachment-meta">
-                    <span className="attachment-name">{image.name}</span>
-                    <small>{formatBytes(image.size)}</small>
-                  </span>
+                  <button
+                    type="button"
+                    className="attachment-preview"
+                    aria-label={'预览图片 ' + image.name}
+                    onClick={() => setPreview(image)}
+                  >
+                    <img src={image.dataUrl} alt="" className="attachment-thumb" />
+                    <span className="attachment-meta">
+                      <span className="attachment-name">{image.name}</span>
+                      <small>{formatBytes(image.size)}</small>
+                    </span>
+                  </button>
                   <button
                     type="button"
                     aria-label={`移除图片 ${image.name}`}
@@ -167,7 +207,11 @@ export default function Composer({
             </div>
           )}
           <div className="composer-toolbar">
-            <div className="composer-actions" ref={root}>
+            <div
+              className="composer-actions"
+              ref={root}
+              onKeyDown={event => navigate(event, 'add')}
+            >
               <button
                 type="button"
                 disabled={running || projectBusy}
@@ -175,32 +219,26 @@ export default function Composer({
                 aria-expanded={!!menu}
                 aria-controls={menu ? 'add-context' : undefined}
               >
-                <Plus size={16} /> 添加上下文
+                <Plus size={16} /> 添加上下文 <ChevronDown size={13} />
               </button>
               {menu && (
-                <div className="context-options" id="add-context" role="group" aria-label="添加上下文">
-                  <button
-                    type="button"
-                    disabled={!workspace}
-                    title={!workspace ? '请先打开项目' : undefined}
-                    onClick={() => choose('file')}
-                  >
-                    <FileCode2 size={15} /> 引用项目文件
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!workspace}
-                    title="在文件编辑器内选取代码后引用"
-                    onClick={() => choose('selection')}
-                  >
-                    <Quote size={15} /> 引用代码选区
-                  </button>
-                  <button type="button" onClick={() => choose('image')}>
-                    <ImagePlus size={15} /> 添加图片
-                  </button>
-                  <button type="button" onClick={() => choose('quote')}>
-                    <MessagesSquare size={15} /> 引用历史消息
-                  </button>
+                <div className="context-options" data-menu id="add-context" role="group" aria-label="添加上下文">
+                  {contextOptions.map(({ id, label, icon: Icon, hint }) => {
+                    const needsProject = !workspace && (id === 'file' || id === 'selection');
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        disabled={needsProject}
+                        aria-label={label}
+                        title={needsProject ? '请先打开项目' : hint}
+                        onClick={() => choose(id)}
+                      >
+                        <Icon size={17} />
+                        <span>{label}<small>{needsProject ? '请先打开项目' : hint}</small></span>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
               <input
@@ -246,6 +284,7 @@ export default function Composer({
                   type="button"
                   className="send-button"
                   aria-label="发送"
+                  title="发送消息 (Enter)"
                   disabled={(!input.trim() && attachments.length === 0) || terminalBusy || projectBusy}
                   onClick={() => void onSend()}
                 >
@@ -256,6 +295,18 @@ export default function Composer({
           </div>
         </div>
       </div>
+      {preview && attachments.includes(preview) && (
+        <WorkbenchDialog label="图片预览" className="image-preview" onClose={() => setPreview(null)}>
+          <div>
+            <header>
+              <strong title={preview.name}>{preview.name}</strong>
+              <small>{formatBytes(preview.size)}</small>
+              <IconButton label="关闭预览" onClick={() => setPreview(null)}><X size={17} /></IconButton>
+            </header>
+            <img src={preview.dataUrl} alt={preview.name} />
+          </div>
+        </WorkbenchDialog>
+      )}
     </div>
   );
 }

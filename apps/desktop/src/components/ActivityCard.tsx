@@ -1,80 +1,125 @@
-import { isValidElement, memo, useCallback, useEffect, useRef, useState } from 'react';
+import { isValidElement, lazy, memo, Suspense, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Bookmark, Braces, Check, ChevronDown, Circle, Copy, Image as ImageIcon, Loader2 } from 'lucide-react';
+import {
+  Bookmark, Braces, Check, ChevronDown, Circle, Copy, FileCode2, Image as ImageIcon,
+  Loader2, Search, Terminal, UserRound, WrapText, X,
+} from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { pretty } from '../bridge';
 import type { Activity, Json } from '../types';
-import { prettyArgs, terminalCommand, toolState, terminalResultNotices } from '../utils/sessionEvents';
+import { prettyArgs, terminalCommand, toolState, terminalResultNotices, toolTarget } from '../utils/sessionEvents';
 import { Mark } from './Mark';
 
-function extractNodeText(node: ReactNode): string {
-  if (typeof node === 'string' || typeof node === 'number') return String(node);
-  if (Array.isArray(node)) return node.map(extractNodeText).join('');
-  if (isValidElement<{ children?: ReactNode }>(node)) return extractNodeText(node.props.children);
-  return '';
-}
+const Syntax = lazy(() =>
+  import('./Syntax').catch(() => ({ default: ({ code }: { code: string; language: string }) => code })),
+);
 
-function useCopyFeedback() {
-  const [copied, setCopied] = useState(false);
-  const timerRef = useRef<number | null>(null);
-  useEffect(
-    () => () => {
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-    },
-    [],
-  );
-  const copy = useCallback((text: string) => {
-    void navigator.clipboard.writeText(text).then(() => {
-      setCopied(true);
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-      timerRef.current = window.setTimeout(() => setCopied(false), 1600);
-    }).catch(() => {});
+function CopyButton({ code = false, text }: { code?: boolean; text: string }) {
+  const [result, setResult] = useState<'done' | 'failed' | null>(null);
+  const timer = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
   }, []);
-  return { copied, copy };
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setResult('done');
+    } catch {
+      setResult('failed');
+    }
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setResult(null), 1700);
+  }
+
+  const Icon = result === 'done' ? Check : result === 'failed' ? X : Copy;
+  return (
+    <button
+      type="button"
+      className={code ? 'code-copy-button' : 'message-copy-button'}
+      aria-label={code ? '复制代码' : '复制消息内容'}
+      data-copy={result ?? undefined}
+      onClick={copy}
+    >
+      <Icon size={14} />
+      <span aria-live="polite">{result === 'done' ? '已复制' : result === 'failed' ? '复制失败' : '复制'}</span>
+    </button>
+  );
 }
 
-function MarkdownPre({ children }: { children?: ReactNode }) {
-  const { copied, copy } = useCopyFeedback();
-  const codeElement = isValidElement<{ className?: string; children?: ReactNode }>(children)
-    ? children
-    : null;
-  const className = codeElement?.props?.className || '';
-  const langMatch = className.match(/language-([\w-]+)/);
-  const lang = langMatch ? langMatch[1] : '';
-  const codeContent = codeElement ? codeElement.props.children : children;
+const CodeText = memo(function CodeText({ language, code, live }: { language: string; code: string; live: boolean }) {
+  const element = useRef<HTMLElement>(null);
+  const [seen, setSeen] = useState(false);
+  const eligible = !live && !!language && code.length <= 12_000 && !code.split('\n').some(line => line.length > 1500);
+  useEffect(() => {
+    if (!eligible || seen || !element.current) return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        observer.disconnect();
+        setSeen(true);
+      }
+    }, { rootMargin: '100px' });
+    observer.observe(element.current);
+    return () => observer.disconnect();
+  }, [eligible, seen]);
+  return (
+    <code ref={element}>
+      {eligible && seen
+        ? <Suspense fallback={code}><Syntax language={language} code={code} /></Suspense>
+        : code}
+    </code>
+  );
+});
 
+function MarkdownPre({ children, live = false }: { children?: ReactNode; live?: boolean }) {
+  const [wrapped, setWrapped] = useState(false);
+  const element = isValidElement<{ className?: string; children?: ReactNode }>(children) ? children : null;
+  const text = element?.props.children;
+  if (typeof text !== 'string') return <pre>{children}</pre>;
+  const lang = element?.props.className?.match(/language-([\w+#-]+)/)?.[1] ?? '';
   return (
     <div className="code-block">
       <div className="code-block-header">
+        <FileCode2 size={14} />
         <span>{lang || 'code'}</span>
         <button
           type="button"
-          className="code-copy-button"
-          aria-label="复制代码"
-          onClick={() => copy(extractNodeText(codeContent).replace(/\n$/, ''))}
+          aria-label="代码自动换行"
+          aria-pressed={wrapped}
+          title={wrapped ? '取消自动换行' : '自动换行'}
+          onClick={() => setWrapped(value => !value)}
         >
-          {copied ? <Check size={12} /> : <Copy size={12} />}
-          {copied ? '已复制' : '复制'}
+          <WrapText size={15} />
         </button>
+        <CopyButton code text={text.replace(/\n$/, '')} />
       </div>
-      <pre>{children}</pre>
+      <pre className={wrapped ? 'wrapped' : undefined}>
+        <CodeText language={lang.toLowerCase()} code={text} live={live} />
+      </pre>
     </div>
   );
 }
 
 const markdownComponents = {
   pre: MarkdownPre,
+  table: ({ children }: { children?: ReactNode }) => (
+    <div className="table-scroll"><table>{children}</table></div>
+  ),
   a: ({ href, children }: { href?: string; children?: ReactNode }) => (
     <a href={href} target="_blank" rel="noopener noreferrer">
       {children}
     </a>
   ),
 };
+const streamingComponents = {
+  ...markdownComponents,
+  pre: ({ children }: { children?: ReactNode }) => <MarkdownPre live>{children}</MarkdownPre>,
+};
 
-const MessageMarkdown = memo(function MessageMarkdown({ text }: { text: string }) {
+const MessageMarkdown = memo(function MessageMarkdown({ text, live }: { text: string; live: boolean }) {
   return (
-    <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
+    <ReactMarkdown remarkPlugins={[remarkGfm]} components={live ? streamingComponents : markdownComponents}>
       {text}
     </ReactMarkdown>
   );
@@ -95,13 +140,14 @@ const ActivityCard = memo(function ActivityCard({
   restoreDisabled: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const { copied, copy } = useCopyFeedback();
 
   if (item.role === 'tool') {
     const result = item.result as Json | undefined;
     const deleted = item.name === 'file_delete' && result?.deleted === true;
     const state = toolState(item);
     const command = item.name === 'terminal_run' ? terminalCommand(item.args) : '';
+    const target = command || toolTarget(item);
+    const ToolIcon = command ? Terminal : item.name === 'file_search' ? Search : target ? FileCode2 : Braces;
     const notices = item.name === 'terminal_run' && result
       ? terminalResultNotices(result, false) : [];
     return (
@@ -111,10 +157,10 @@ const ActivityCard = memo(function ActivityCard({
         onToggle={event => setExpanded(event.currentTarget.open)}
       >
         <summary>
-          {item.running ? <Loader2 className="spin" size={15} /> : <Braces size={15} />}
-          <strong>{item.name}</strong>
+          {item.running ? <Loader2 className="spin" size={15} /> : <ToolIcon size={15} />}
+          <strong title={item.name}>{item.name}</strong>
           <span>{item.deviceId === 'local' ? '本机' : '远端'}</span>
-          {command && <code className="tool-command-preview" title={command}>{command}</code>}
+          {target && <code className="tool-command-preview" title={target}>{target}</code>}
           <small className={`tool-state-badge tone-${state.tone}`}>{state.label}</small>
           <ChevronDown size={13} />
         </summary>
@@ -167,24 +213,14 @@ const ActivityCard = memo(function ActivityCard({
 
   return (
     <article data-activity-id={item.id} tabIndex={-1} className={`message ${item.role}`}>
-      <div className="message-avatar">
-        {item.role === 'assistant' ? <Mark small /> : '你'}
+      <div className="message-avatar" aria-hidden="true">
+        {item.role === 'assistant' ? <Mark small /> : <UserRound size={16} />}
       </div>
       <div className="message-body">
         <div className="message-label">
-          <strong>{item.role === 'assistant' ? 'Gemma' : '你'}</strong>
+          <h2>{item.role === 'assistant' ? 'Gemma' : '你'}</h2>
           {item.running && <span className="message-generating">正在生成</span>}
-          {!item.running && item.text && (
-            <button
-              type="button"
-              className="message-copy-button"
-              aria-label="复制消息内容"
-              onClick={() => copy(item.text)}
-            >
-              {copied ? <Check size={12} /> : <Copy size={12} />}
-              {copied ? '已复制' : '复制'}
-            </button>
-          )}
+          {!item.running && item.text && <CopyButton text={item.text} />}
           {!item.running && item.seq !== undefined && item.text.trim() && (
             <button
               type="button"
@@ -214,9 +250,9 @@ const ActivityCard = memo(function ActivityCard({
             ))}
           </div>
         )}
-        {item.text && <MessageMarkdown text={item.text} />}
+        {item.text && <MessageMarkdown text={item.text} live={!!item.running} />}
         {item.running && !item.text && (
-          <span className="typing" aria-label="正在输入">
+          <span className="typing" role="status" aria-label="正在输入">
             <i />
             <i />
             <i />

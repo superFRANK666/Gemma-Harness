@@ -70,7 +70,7 @@ export function useProjects({
     });
     commit(result);
     if (removed && active) openDraft();
-    notify(removed ? '项目已从列表移除，文件和历史会话已保留' : '项目名称已更新');
+    notify(removed ? '项目已从列表移除，文件和历史会话已保留' : '项目名称已更新', 'success');
   }
   return { projects, setProjects, projectBusy, projectDialog, setProjectDialog, openProject, manageProject };
 }

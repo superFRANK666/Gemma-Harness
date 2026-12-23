@@ -23,6 +23,7 @@ function size(value: unknown, min: number, max: number, fallback: number) {
 export function normalizeAppearance(value?: unknown): AppearanceConfig {
   const input = value && typeof value === 'object' ? value as Record<string, unknown> : {};
   return {
+    ...(input.reduceMotion === true && { reduceMotion: true }),
     theme: option(input.theme, ['dark', 'light', 'system'], DEFAULT_APPEARANCE.theme),
     accent: option(input.accent, ['sage', 'blue', 'violet', 'amber'], DEFAULT_APPEARANCE.accent),
     fontFamily: option(input.fontFamily, ['system', 'sans', 'serif'], DEFAULT_APPEARANCE.fontFamily),
@@ -40,7 +41,14 @@ export function applyAppearance(value?: unknown): () => void {
   const appearance = normalizeAppearance(value);
   const root = document.documentElement;
   const media = window.matchMedia('(prefers-color-scheme: dark)');
-  const updateTheme = () => { root.dataset.theme = appearance.theme === 'system' ? (media.matches ? 'dark' : 'light') : appearance.theme; };
+  const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  const updateTheme = () => {
+    const next = appearance.theme === 'system' ? (media.matches ? 'dark' : 'light') : appearance.theme;
+    if (next === root.dataset.theme) return;
+    root.dataset.theme = next;
+    if (themeColor) themeColor.content = getComputedStyle(root).getPropertyValue('--bg').trim();
+  };
+  root.dataset.reduceMotion = String(!!appearance.reduceMotion);
   root.dataset.themePreference = appearance.theme;
   root.dataset.accent = appearance.accent;
   root.style.setProperty('--font-ui', uiFonts[appearance.fontFamily]);
@@ -48,9 +56,16 @@ export function applyAppearance(value?: unknown): () => void {
   root.style.setProperty('--ui-font-size', `${appearance.fontSize}px`);
   root.style.setProperty('--ui-font-scale', String(appearance.fontSize / DEFAULT_APPEARANCE.fontSize));
   root.style.setProperty('--code-font-size', `${appearance.codeFontSize}px`);
+  // Use whole pixels for consistent line boxes across native textareas and the gutter.
+  root.style.setProperty('--editor-line-height', Math.round(appearance.codeFontSize * 1.75) + 'px');
   updateTheme();
   if (appearance.theme === 'system') media.addEventListener('change', updateTheme);
   const dispose = () => { media.removeEventListener('change', updateTheme); };
   activeCleanup = dispose;
   return () => { dispose(); if (activeCleanup === dispose) activeCleanup = undefined; };
+}
+
+export function prefersReducedMotion() {
+  return document.documentElement.dataset.reduceMotion === 'true' ||
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }

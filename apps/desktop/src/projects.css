@@ -14,16 +14,10 @@
   padding-right: 37px;
 }
 
-.project-row .project-item > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .project-menu-button {
   position: absolute;
   right: 4px;
-  top: 5px;
+  top: calc(.68rem + 9px - 13px);
   width: 27px;
   height: 27px;
   opacity: 0.65;
@@ -39,10 +33,10 @@
   position: relative;
   margin: 3px 3px 8px;
   padding: 4px;
-  background: var(--color-surface, #1c2519);
-  border: 1px solid var(--color-border, #3c5032);
-  border-radius: 6px;
-  box-shadow: 0 5px 14px #0002;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 11px;
+  box-shadow: var(--float-shadow);
   z-index: 5;
 }
 
@@ -51,29 +45,31 @@
   align-items: center;
   gap: 9px;
   width: 100%;
-  font-size: calc(11.5px * var(--ui-font-scale, 1));
+  font-size: .94rem;
   text-align: left;
   padding: 8px 10px;
-  border-radius: 4px;
-  color: var(--color-text, #d1dfc8);
+  border-radius: 7px;
+  color: var(--text);
 }
 
-.project-menu button:hover {
-  background: var(--color-bg, #151b12);
+.project-menu button:enabled:is(:hover, :focus-visible) {
+  background: var(--surface-raised);
 }
+.project-menu button:last-child { color: var(--danger); }
+.project-menu button:last-child:enabled:is(:hover, :focus-visible) { background: var(--danger-bg); }
 
 .project-menu button:disabled {
   opacity: 0.4;
 }
 
 .project-dialog {
-  width: min(440px, 100%);
-  border: 1px solid var(--color-border, #445b36);
-  border-radius: 12px;
-  padding: 22px;
-  background: var(--color-surface, #1c2519);
-  color: var(--color-text, #d1dfc8);
-  box-shadow: 0 20px 70px #0005;
+  width: min(465px, 92vw);
+  border: 1px solid var(--line-strong);
+  border-radius: 17px;
+  padding: 23px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--float-shadow);
 }
 
 .project-dialog header {
@@ -84,22 +80,24 @@
 }
 
 .project-dialog h2 {
-  font-size: calc(18px * var(--ui-font-scale, 1));
+  font-size: 1.37rem;
   margin: 0;
 }
 
 .project-dialog-path {
-  font-size: calc(11px * var(--ui-font-scale, 1));
-  color: var(--color-text-muted, #87967b);
+  font-family: var(--font-code);
+  font-size: .9rem;
+  color: var(--muted);
   overflow-wrap: anywhere;
   line-height: 1.6;
   margin: 14px 0 20px;
 }
 
 .project-dialog-note {
-  font-size: calc(12px * var(--ui-font-scale, 1));
+  overflow-wrap: anywhere;
+  font-size: 1rem;
   line-height: 1.8;
-  color: var(--color-text-muted, #87967b);
+  color: var(--muted);
 }
 
 .project-dialog footer {
@@ -110,7 +108,7 @@
 }
 
 .project-dialog-error {
-  font-size: calc(12px * var(--ui-font-scale, 1));
+  font-size: 1rem;
   line-height: 1.7;
-  color: var(--color-danger, #df9e8d);
+  color: var(--danger);
 }

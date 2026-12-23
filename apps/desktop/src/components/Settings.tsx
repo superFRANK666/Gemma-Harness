@@ -1,7 +1,6 @@
 import {
   Braces,
   Check,
-  ChevronRight,
   Cpu,
   Loader2,
   Monitor,
@@ -72,6 +71,15 @@ export default function Settings({
   const extension = useExtensionDraft();
   const { mcpName, mcpCommand, mcpArgs } = extension;
 
+  const content = useRef<HTMLDivElement>(null);
+  const navigation = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    navigation.current?.querySelector<HTMLButtonElement>('[aria-current]')?.focus({ preventScroll: true });
+  }, []);
+  useLayoutEffect(() => {
+    if (content.current) content.current.scrollTop = 0;
+  }, [tab]);
+
   const savedConfigRef = useRef(config);
   useLayoutEffect(() => {
     savedConfigRef.current = config;
@@ -125,7 +133,7 @@ export default function Settings({
 
   useEffect(() => {
     const onEsc = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !busy && !pendingRemoval) {
+      if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing && !busy && !pendingRemoval) {
         event.preventDefault();
         closeSettingsRef.current();
       }
@@ -218,46 +226,36 @@ export default function Settings({
             <Settings2 size={18} />
             设置与连接
           </div>
-          <nav>
+          <nav aria-label="设置栏目" ref={navigation}>
             {tabs.map(t => (
               <button
                 type="button"
-                className={tab === t.id ? 'selected' : ''}
+                aria-current={tab === t.id ? 'page' : undefined}
                 key={t.id}
                 disabled={!!busy}
-                onClick={() => {
-                  setTab(t.id);
-                }}
+                onClick={() => setTab(t.id)}
               >
                 {t.icon}
                 {t.label}
-                <ChevronRight size={13} />
               </button>
             ))}
           </nav>
           <div className="settings-local">
             <ShieldCheck size={18} />
-            <strong>你的模型，你的设备</strong>
-            <span>
-              API 密钥与配对凭据
-              <br />
-              保存在操作系统凭据库
-            </span>
+            <strong>本机凭据保护</strong>
+            <span>API 密钥与配对凭据保存在操作系统凭据库。</span>
           </div>
         </aside>
 
         <div className="settings-main">
           <header>
-            <div>
-              <div className="tiny-label">WORKSPACE PREFERENCES</div>
-              <h2>{tabs.find(t => t.id === tab)?.label}</h2>
-            </div>
+            <h2>{tabs.find(t => t.id === tab)?.label}</h2>
             <button type="button" className="icon-button" aria-label="关闭设置" onClick={closeSettings}>
               <X size={19} />
             </button>
           </header>
 
-          <div className="settings-content">
+          <div className="settings-content" ref={content}>
             {tab === 'version' && <VersionControl update={update} />}
             {tab === 'appearance' && (
               <AppearanceSettings

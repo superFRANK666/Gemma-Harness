@@ -180,3 +180,44 @@ test('unexpected persisted appearance values normalize safely without out-of-ran
   const appearance = ((await actionCalls(page, 'save_appearance'))[0].args.request as { appearance: AppearanceConfig }).appearance;
   expect(appearance).toEqual({ ...defaults, fontSize: 18, codeFontSize: 10 });
 });
+
+test('减少动态效果可单独保存，预览可取消，并尊重系统偏好', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await appearanceFixture(page);
+  const signal = page.locator('.welcome .signal');
+  await expect(signal).toHaveCSS('animation-name', 'signal-arrive');
+  const dialog = await openAppearance(page);
+  const motion = dialog.getByRole('switch', { name: '减少动态效果' });
+  await motion.click();
+  await expect(signal).toHaveCSS('animation-name', 'none');
+  await dialog.getByRole('button', { name: '保存设置' }).click();
+  await expect(dialog).toBeHidden();
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-reduce-motion', 'true');
+  await expect(signal).toHaveCSS('animation-name', 'none');
+  await openAppearance(page);
+  await expect(motion).toBeChecked();
+  await motion.click();
+  await expect(signal).toHaveCSS('animation-name', 'signal-arrive');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(signal).toHaveCSS('animation-name', 'none');
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(signal).toHaveCSS('animation-name', 'none');
+});
+
+test('设置切换栏目回到页首，退出后恢复原来的键盘焦点', async ({ page }) => {
+  await page.setViewportSize({ width: 1050, height: 680 });
+  await appearanceFixture(page);
+  const draft = page.getByRole('textbox', { name: '消息', exact: true });
+  await draft.press('Control+,');
+  const nav = page.getByRole('navigation', { name: '设置栏目' });
+  await expect(nav.getByRole('button', { name: '模型与推理' })).toBeFocused();
+  const content = page.locator('.settings-content');
+  await content.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await expect.poll(() => content.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  await nav.getByRole('button', { name: '外观' }).click();
+  await expect(content).toHaveJSProperty('scrollTop', 0);
+  await page.keyboard.press('Escape');
+  await expect(draft).toBeFocused();
+});

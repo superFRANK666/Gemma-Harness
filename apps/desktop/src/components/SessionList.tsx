@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  Circle,
+  MessageSquare,
   Download,
   Loader2,
   Monitor,
@@ -31,26 +31,26 @@ export default function SessionList({
   onManageSession,
   onExportSession,
 }: SessionProps) {
-  const { menu: sessionMenu, setMenu: setSessionMenu, root: sessionRootRef } = useListMenu();
+  const { menu: sessionMenu, setMenu: setSessionMenu, root: sessionRootRef, navigate } = useListMenu();
   const [limit, setLimit] = useState(PAGE_SIZE);
   const visible = sessions.slice(0, limit);
   if (current && !visible.some(item => item.id === current.id)) visible.unshift(current);
   return (
     <>
-      <div className="sidebar-section sessions-heading">
-        <span>最近会话</span>
-        {sessions.length > 0 && (
-          <span className="sidebar-count" title={`共 ${sessions.length} 条会话`}>
-            {sessions.length}
-          </span>
-        )}
-      </div>
+      {sessions.length > 0 && (
+        <div className="sidebar-section sessions-heading">
+          <span>最近会话</span>
+          <span className="sidebar-count" title={'共 ' + sessions.length + ' 条会话'}>{sessions.length}</span>
+        </div>
+      )}
       <div className="session-list" ref={sessionRootRef}>
         {visible.map(session => (
-          <div className="session-row" key={session.id}>
+          <div className="session-row" key={session.id} onKeyDown={event => navigate(event, session.id)}>
             <button
               type="button"
               className={`session-item ${current?.id === session.id ? 'selected' : ''}`}
+              title={session.title}
+              aria-current={current?.id === session.id || undefined}
               aria-description={
                 runningChats.has(session.id) ? '会话运行中' : session.modelReadOnly ? '模型只读' : undefined
               }
@@ -62,7 +62,7 @@ export default function SessionList({
               {runningChats.has(session.id) ? (
                 <Loader2 size={12} className="spin" aria-hidden="true" />
               ) : (
-                <Circle size={7} fill="currentColor" aria-hidden="true" />
+                <MessageSquare size={14} aria-hidden="true" />
               )}
               <span>{session.title}</span>
               {session.modelReadOnly && (
@@ -82,7 +82,7 @@ export default function SessionList({
               <MoreHorizontal size={14} />
             </button>
             {sessionMenu === session.id && (
-              <div className="project-menu session-menu" role="menu" aria-label={`会话操作 ${session.title}`}>
+              <div className="project-menu session-menu" data-menu role="menu" aria-label={`会话操作 ${session.title}`}>
                 <button
                   type="button"
                   role="menuitem"

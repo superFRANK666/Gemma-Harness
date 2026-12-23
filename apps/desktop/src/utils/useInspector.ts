@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { api, desktop, pretty } from '../bridge';
-import type { Config, Json } from '../types';
+import type { Config, Json, Notify } from '../types';
 import { locateMatch, readSnapshot, type OpenFileState } from './editor';
 import { parentDir } from './sessionEvents';
 import { useDirectory, useToolResult } from './useToolResult';
@@ -9,14 +9,16 @@ import type { WorkBinding } from './useSessions';
 export type Panel = 'files' | 'task' | 'diff' | 'desktop';
 export type ComputerKind = 'desktop' | 'browser';
 type Options = WorkBinding & {
+  focusMode: boolean;
   sessionId?: string;
   permissions: Config['toolPermissions'];
   visibleBinding: RefObject<WorkBinding & { dirty: boolean }>;
-  notify: (error: unknown) => void;
+  notify: Notify;
 };
 export type Inspector = ReturnType<typeof useInspector>;
 
 export function useInspector({
+  focusMode,
   workspace,
   deviceId,
   sessionId,
@@ -40,7 +42,7 @@ export function useInspector({
     JSON.stringify([scope, computerKind, enabled]),
   );
   const diff = useToolResult<Json>(scope);
-  const active = panelOpen && !!workspace && desktop;
+  const active = !focusMode && panelOpen && !!workspace && desktop;
   const directory = useDirectory(scope, sessionId, active && panel === 'files' && !file);
   const dirty = !!file && fileText !== file.text;
   visibleBinding.current = { workspace, deviceId, dirty };
@@ -135,7 +137,7 @@ export function useInspector({
       }
       // Advance only the saved baseline. The user may have continued typing.
       setFile({ ...file, text: fileText, hash: result.sha256, match: undefined });
-      notify('文件已保存');
+      notify('文件已保存', 'success');
     } catch (error) {
       if (revision === editorRevision.current) {
         const message = error instanceof Error ? error.message : String(error);
@@ -163,7 +165,8 @@ export function useInspector({
     setFile(disk);
     setFileText(draft);
     diff.invalidate();
-    notify(disk.text === draft ? '编辑器已与磁盘同步' : '已采用草稿，尚未保存到磁盘');
+    if (disk.text === draft) notify('编辑器已与磁盘同步', 'success');
+    else notify('已采用草稿，尚未保存到磁盘');
   }
   const invalidate = useCallback(() => {
     directory.invalidate();

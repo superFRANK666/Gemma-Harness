@@ -230,6 +230,13 @@ test('inspector diff tab parses git diff hunks and active conversation renders c
   await expect(page.locator('.diff-line.add')).toHaveCount(2);
   await expect(page.locator('.diff-line.del')).toHaveCount(1);
   await screenshot(page, 'conversation-and-diff');
+  const diffHeader = page.locator('.diff-file-header');
+  await diffHeader.press('Enter');
+  await expect(page.locator('.diff-lines')).toBeHidden();
+  await page.getByRole('button', { name: '差异自动换行' }).click();
+  await expect(page.locator('.diff-lines')).toBeHidden();
+  await diffHeader.press('Enter');
+  await expect(page.locator('.diff-line.del')).toHaveCSS('white-space', 'pre-wrap');
 });
 
 test('Escape dismisses Settings and PerformancePanel and diagnostic pills display', async ({ page }) => {

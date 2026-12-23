@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
+import { Activity, X } from 'lucide-react';
 import type { Json } from '../types';
 
 export interface UsageState {
@@ -41,6 +41,12 @@ export const initialUsage = (context = 8192): UsageState => ({
   context,
   estimated: true,
 });
+
+export function contextUsage(usage: UsageState) {
+  const limit = Math.max(1, usage.budget || usage.context);
+  const percentage = Math.min(100, (usage.input / limit) * 100);
+  return { limit, percentage, nearlyFull: percentage >= 85 };
+}
 
 export function readMetrics(event: Json): ModelMetrics {
   return {
@@ -119,16 +125,7 @@ export default function PerformancePanel({
   compaction: CompactionInfo;
   onClose: () => void;
 }) {
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
-
-  const limit = usage.budget || usage.context;
-  const percentage = Math.min(100, (usage.input / Math.max(1, limit)) * 100);
+  const { limit, percentage, nearlyFull } = contextUsage(usage);
   const rate =
     metrics?.succeeded &&
     metrics.usageMeasured &&
@@ -145,9 +142,11 @@ export default function PerformancePanel({
   return (
     <section
       className="performance-panel"
+      id="performance-panel"
       aria-label="推理性能与上下文"
     >
       <header>
+        <Activity size={18} aria-hidden="true" />
         <div>
           <strong>推理性能与上下文</strong>
           <small>
@@ -227,12 +226,13 @@ export default function PerformancePanel({
           </span>
         </div>
         <div
-          className={`context-meter ${percentage >= 85 ? 'nearly-full' : ''}`}
+          className={'context-meter' + (nearlyFull ? ' nearly-full' : '')}
           role="progressbar"
           aria-label="输入上下文占用"
           aria-valuemin={0}
           aria-valuemax={limit}
-          aria-valuenow={usage.input}
+          aria-valuenow={Math.min(usage.input, limit)}
+          aria-valuetext={(usage.estimated ? '约 ' : '') + usage.input + ' / ' + limit}
         >
           <i style={{ width: `${percentage}%` }} />
         </div>
@@ -257,7 +257,7 @@ export default function PerformancePanel({
           </div>
         </dl>
         {usage.estimated && (
-          <p>Token 数为保守估算；实际加载上下文应与推理服务配置一致。</p>
+          <p>Token 数为保守估算。实际加载上下文应与推理服务配置一致。</p>
         )}
         {compaction.count > 0 && (
           <p>
@@ -265,7 +265,7 @@ export default function PerformancePanel({
             {compaction.savedTokens !== undefined
               ? `，最近节省约 ${compaction.savedTokens.toLocaleString()} token`
               : ''}
-            ；原始历史保留。
+            。原始历史保留。
           </p>
         )}
       </div>

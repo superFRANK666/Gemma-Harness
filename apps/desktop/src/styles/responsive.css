@@ -1,180 +1,29 @@
-/* Responsive Breakpoints */
-@media (min-width: 1600px) {
-  .welcome {
-    padding-top: 86px;
-  }
-  .welcome h1 {
-    font-size: calc(48px * var(--ui-font-scale));
-  }
-  .welcome-description {
-    font-size: calc(13.5px * var(--ui-font-scale));
-  }
-  .sidebar {
-    width: 254px;
-    min-width: 254px;
-  }
-  .inspector {
-    width: 326px;
-    min-width: 326px;
-  }
-  .starter-card {
-    min-height: 132px;
-  }
-  .composer-area {
-    padding-bottom: 18px;
-  }
-}
-
 @media (max-width: 1250px) {
-  .sidebar {
-    width: 205px;
-    min-width: 205px;
-  }
-  .inspector {
-    width: max(260px, 18rem);
-    min-width: max(260px, 18rem);
-  }
-
-  .welcome {
-    padding: 40px 30px 20px;
-  }
-  .welcome h1 {
-    font-size: calc(35px * var(--ui-font-scale));
-  }
-  .welcome-emblem {
-    margin-bottom: 20px;
-  }
-  .welcome-description {
-    font-size: calc(11.5px * var(--ui-font-scale));
-  }
-  .composer-area {
-    padding-left: 20px;
-    padding-right: 20px;
-  }
-  .composer-toolbar {
-    gap: 8px;
-  }
-  .composer-actions {
-    gap: 8px;
-  }
-  .composer-actions > button,
-  .composer-meta > span {
-    font-size: calc(9.5px * var(--ui-font-scale));
-  }
-  .composer-meta {
-    gap: 8px;
-  }
-  .starter-card {
-    padding: 15px 12px;
-  }
-  .starter-card small {
-    font-size: calc(10px * var(--ui-font-scale));
-  }
-  .composer-meta > .composer-status.is-idle {
-    display: none;
-  }
-  .messages {
-    padding-left: 25px;
-    padding-right: 25px;
-  }
+  :root { --content-gutter: 22px; }
+  .messages { padding-inline: var(--content-gutter); }
 }
-
 @media (max-height: 800px) {
-  .welcome {
-    padding-top: 28px;
-  }
-  .welcome-emblem {
-    width: 53px;
-    height: 53px;
-    border-radius: 14px;
-    margin-bottom: 18px;
-  }
-  .welcome h1 {
-    font-size: calc(33px * var(--ui-font-scale));
-  }
-  .welcome-description {
-    margin: 12px 0 15px;
-  }
-  .eyebrow {
-    font-size: calc(9px * var(--ui-font-scale));
-    margin-bottom: 10px;
-  }
-  .setup-path {
-    margin-bottom: 22px;
-  }
-  .starter-card {
-    min-height: 100px;
-    padding-top: 13px;
-  }
-  .starter-icon {
-    margin-bottom: 10px;
-  }
-  .starter-grid {
-    margin-bottom: 14px;
-  }
-  .composer textarea {
-    min-height: 68px;
-  }
-  .composer-area {
-    padding-top: 10px;
-  }
-  .settings-modal {
-    height: 94vh;
-  }
-  .settings-main > header {
-    padding-top: 18px;
-    padding-bottom: 16px;
-  }
+  .settings-modal { height: 94vh; }
+  .settings-main > header { padding-top: 18px; padding-bottom: 16px; }
 }
-
 @media (max-width: 1000px) {
-  .theme-options {
-    gap: 8px;
-  }
-  .theme-options > button {
-    padding: 6px;
-  }
-  .accent-options {
-    gap: 6px;
-  }
-  .accent-options > button {
-    padding: 7px;
-  }
-  .settings-sidebar {
-    width: 180px;
-    padding-left: 12px;
-    padding-right: 12px;
-  }
-  .settings-content {
-    padding-left: 22px;
-    padding-right: 22px;
-  }
-}
-
-@media (max-height: 720px) {
-  .project-home {
-    padding-top: 20px;
-  }
-  .project-home .starter-card {
-    min-height: 92px;
-    padding: 12px;
-  }
-  .project-home .starter-icon {
-    margin-bottom: 7px;
-  }
-  .project-home .starter-grid {
-    margin-bottom: 10px;
-  }
-  .continue-project button {
-    padding-block: 7px;
-  }
+  .theme-options, .accent-options { gap: 6px; }
+  .theme-options > button, .accent-options > button { padding: 6px; }
+  .settings-sidebar { width: 180px; padding-inline: 12px; }
+  .settings-content { padding-inline: 22px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *:before,
-  *:after {
+  *, *::before, *::after {
     animation: none !important;
     transition: none !important;
     scroll-behavior: auto !important;
   }
+}
+
+:root[data-reduce-motion='true'] *,
+:root[data-reduce-motion='true'] *::before,
+:root[data-reduce-motion='true'] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
 }

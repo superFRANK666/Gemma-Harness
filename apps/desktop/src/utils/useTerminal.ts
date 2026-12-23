@@ -128,7 +128,7 @@ export function useTerminal({
     if (!terminal) return;
     try {
       await navigator.clipboard.writeText(terminal);
-      notify('已复制终端输出');
+      notify('已复制终端输出', 'success');
     } catch {
       notify('无法访问剪贴板，请选中终端内容手动复制。');
     }

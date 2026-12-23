@@ -1,203 +1,280 @@
-/* Welcome View */
+/* The welcome area can shrink independently of either tool panel. */
 .conversation-scroll:has(> .welcome) {
   display: flex;
   flex-direction: column;
 }
 .welcome {
-  width: 100%;
-  flex: none;
-  max-width: 690px;
-  padding: 56px 42px 24px;
   margin: auto;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  flex: none;
+  width: 100%;
+  max-width: 830px;
+  padding: 32px var(--content-gutter);
+  color: var(--text);
+  position: relative;
 }
-
-.welcome-emblem {
-  width: 67px;
-  height: 67px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: linear-gradient(140deg, var(--surface-raised), var(--surface));
-  border: 1px solid var(--line-strong);
-  border-radius: 18px;
-  margin-bottom: 28px;
-  box-shadow: 0 10px 35px var(--shadow);
-}
-
-.eyebrow {
-  font-size: calc(10px * var(--ui-font-scale));
-  color: var(--muted);
-  letter-spacing: 2.4px;
-  font-weight: 550;
-  margin-bottom: 14px;
-}
-
 .welcome h1 {
-  font-size: calc(42px * var(--ui-font-scale));
-  letter-spacing: -1.8px;
-  line-height: 1.32;
-  font-weight: 560;
   margin: 0;
+  font-size: clamp(30px, 2.9vw, 3.4rem);
+  letter-spacing: -.04em;
+  line-height: 1.25;
+  font-weight: 630;
   color: var(--white);
 }
-
 .welcome-description {
   color: var(--muted);
-  font-size: calc(12.5px * var(--ui-font-scale));
-  line-height: 1.85;
-  margin: 18px 0 22px;
+  font-size: 1.06rem;
+  line-height: 1.75;
+  margin: 13px 0 0;
+}
+.first-run {
+  text-align: center;
+  max-width: 1000px;
+  padding-block: 8px 44px;
+}
+.welcome-art {
+  display: grid;
+  place-items: center;
+  position: relative;
+  isolation: isolate;
+  height: clamp(112px, 17.5vh, 180px);
+  margin: 0 auto 10px;
+  pointer-events: none;
+  user-select: none;
+}
+.welcome-art::before {
+  content: '';
+  position: absolute;
+  inset: -32% 0;
+  background: radial-gradient(ellipse closest-side, var(--focus-ring), transparent 80%);
+  z-index: -2;
+}
+.welcome-art::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle, var(--accent-muted) .65px, transparent 1px) center / 16px 16px;
+  -webkit-mask-image: radial-gradient(ellipse closest-side, #000, transparent);
+  mask-image: radial-gradient(ellipse closest-side, #000, transparent);
+  opacity: .38;
+  z-index: -1;
+}
+.signal {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  animation: signal-arrive .92s var(--ease) both;
+}
+.welcome-emblem {
+  display: grid;
+  place-items: center;
+  width: clamp(72px, 9.7vh, 94px);
+  aspect-ratio: 1;
+  border-radius: 28%;
+  color: var(--on-accent);
+  background: var(--accent);
+  background: linear-gradient(145deg, color-mix(in srgb, var(--accent) 65%, white), var(--accent) 50%, var(--accent-end));
+  box-shadow: inset 0 2px 2px #ffffff54, inset 0 -3px 5px #0002, 0 12px 48px var(--focus-ring), 0 8px 20px -8px var(--shadow);
+  animation: mark-arrive .5s var(--ease) both;
+}
+.welcome-emblem .brand-mark { width: 67%; color: inherit; }
+@keyframes signal-arrive {
+  from { opacity: 0; transform: scale(.85, .3); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes mark-arrive {
+  from { opacity: 0; transform: scale(.85) translateY(6px); }
+  to { opacity: 1; transform: none; }
 }
 
-.first-run {
-  width: fit-content;
-  max-width: 100%;
-  align-items: center;
-  text-align: center;
-  padding-block: 26px 40px;
-}
 .setup-path {
   display: flex;
   justify-content: center;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin: 4px 0 26px;
+  gap: 14px;
+  margin: 34px auto 26px;
+  max-width: 550px;
+}
+.setup-path button, .starter-card {
+  min-width: 0;
+  text-align: left;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 15px;
+  background: var(--surface);
+  box-shadow: inset 0 1px var(--gleam), 0 4px 14px -10px var(--shadow);
+  font-size: 1.08rem;
+  font-weight: 550;
 }
 .setup-path button {
-  display: flex;
-  gap: 13px;
-  align-items: center;
-  border-radius: 10px;
-  padding: 16px 18px;
-  min-width: 190px;
-  font-size: 1rem;
-  background: var(--surface);
-  border: 1px solid var(--line-strong);
-  color: var(--text);
+  flex: 1;
+  max-width: 320px;
+  padding: 18px;
 }
 .setup-path button:first-child {
-  background: var(--accent-dark);
-  border-color: var(--accent-muted);
+  background: linear-gradient(115deg, var(--accent-dark), var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+}
+.setup-path button span { flex: 1; }
+.setup-path small, .starter-card small {
+  display: block;
+  color: var(--muted);
+  font-size: .9rem;
+  font-weight: 400;
+  line-height: 1.5;
+  margin-top: 5px;
+}
+.setup-path button > svg:first-child, .starter-icon {
+  width: 39px;
+  height: 39px;
+  padding: 9px;
+  border-radius: 11px;
   color: var(--accent);
+  background: var(--accent-dark);
 }
-.setup-path button:hover {
-  border-color: var(--accent);
-  color: var(--white);
+.setup-path button:first-child > svg:first-child { color: var(--on-accent); background: var(--accent); }
+.setup-path button:last-child:not(:first-child) > svg:first-child,
+.starter-card:nth-child(2) .starter-icon {
+  background: color-mix(in srgb, var(--complement) 13%, var(--surface));
+  color: var(--complement);
 }
-.setup-path button span {
-  flex: 1;
-  text-align: left;
+.setup-path button > svg:last-child, .starter-card > svg {
+  transition: transform .18s var(--ease), color .16s;
+  color: var(--muted);
+}
+.setup-path button:hover, .starter-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent-muted);
+  box-shadow: 0 9px 22px -12px var(--shadow);
+}
+.setup-path button:active, .starter-card:active { transform: none; }
+.setup-path button:hover > svg:last-child { transform: translateX(3px); color: var(--accent); }
+.local-note {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+  align-items: center;
+  color: var(--faint);
+  font-size: .9rem;
+  line-height: 1.6;
+}
+
+/* Give variable-length project names priority over the decorative wave. */
+.project-intro {
+  display: grid;
+  grid-template-columns: minmax(46%, max-content) minmax(0, 1fr);
+  isolation: isolate;
+  padding-block: 5px 26px;
+}
+.project-intro .welcome-art {
+  grid-area: 1 / 2 / 4 / 3;
+  container-type: inline-size;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  z-index: -1;
+  opacity: .8;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 51%);
+  mask-image: linear-gradient(90deg, transparent, #000 51%);
+}
+.project-intro .signal { max-height: 40cqw; margin-block: auto; }
+.project-intro .welcome-art::before { inset: -12% 0; opacity: .65; }
+.home-kicker, .eyebrow {
+  color: var(--accent);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 540;
+  font-size: .94rem;
+  margin: 0 0 12px;
 }
 .project-home h1 {
-  font-size: clamp(26px, 2.5vw, 38px);
-  letter-spacing: -0.04em;
-  max-width: 100%;
+  grid-area: 2 / 1;
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.home-kicker {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--accent);
-  font-size: 0.9rem;
-  margin-bottom: 12px;
-}
+.project-home .welcome-description { grid-area: 3 / 1 / 4 / -1; margin-top: 9px; }
 .project-home h2 {
-  font-size: 0.9rem;
-  font-weight: 550;
-  color: var(--muted);
-  margin: 5px 0 12px;
+  font-weight: 570;
+  font-size: .97rem;
+  color: var(--text-secondary);
+  margin: 0 0 12px;
 }
-.continue-project {
-  width: 100%;
-  min-width: 0;
+.starter-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 28px;
 }
+.starter-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 14px;
+  row-gap: 4px;
+  padding: 20px 36px 20px 18px;
+  border-color: var(--line);
+  background: linear-gradient(112deg, var(--surface), var(--surface-low));
+}
+.starter-card strong { font-weight: 560; align-self: end; }
+.starter-card small { margin: 0; align-self: start; }
+.starter-icon {
+  grid-row: span 2;
+  display: grid;
+  place-items: center;
+}
+.starter-card > svg { position: absolute; right: 15px; top: 17px; }
+.starter-card:hover > svg { transform: rotate(90deg); color: var(--accent); }
 .continue-project button {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 11px;
   color: var(--muted);
-  padding: 11px 8px;
-  border-top: 1px solid var(--line);
+  padding: 13px 10px;
+  margin-top: 2px;
   text-align: left;
+  border-radius: 8px;
 }
-.continue-project button:hover {
-  background: var(--surface);
-  color: var(--text);
-}
+.continue-project button:hover { background: var(--surface); color: var(--accent); }
 .continue-project span {
   flex: 1;
-  min-width: 0;
   color: var(--text-secondary);
   text-overflow: ellipsis;
   overflow: hidden;
   white-space: nowrap;
 }
-.continue-project time {
-  font-size: 0.85rem;
+.continue-project button:hover span { color: var(--white); }
+.continue-project time { font-size: .9rem; font-variant-numeric: tabular-nums; }
+.continue-project svg:last-child { opacity: 0; transition: opacity .14s; }
+.continue-project button:is(:hover, :focus-visible) svg:last-child { opacity: 1; }
+@container conversation (max-width: 680px) {
+  .welcome { padding-inline: 24px; }
+  .starter-grid, .setup-path { gap: 10px; }
+  .starter-card { gap: 4px 9px; padding: 14px 22px 14px 12px; }
+  .starter-card > svg { right: 7px; top: 11px; }
+  .setup-path button { padding: 13px; gap: 9px; }
+  .project-intro .welcome-art { opacity: .4; }
 }
-.starter-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-  width: 100%;
-  margin-bottom: 20px;
+@container conversation (max-width: 535px) {
+  .starter-grid { grid-template-columns: minmax(0, 1fr); }
+  .setup-path { flex-wrap: wrap; }
+  .setup-path button { flex: 1 1 250px; }
+  .welcome-description { font-size: 1rem; }
 }
-
-.starter-card {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  position: relative;
-  text-align: left;
-  border: 1px solid var(--line);
-  background: linear-gradient(140deg, var(--surface), var(--surface-low));
-  border-radius: 10px;
-  padding: 18px 17px 16px;
-  min-height: 120px;
-}
-
-.starter-card:hover {
-  background: var(--surface-raised);
-  border-color: var(--line-strong);
-  transform: translateY(-1px);
-}
-
-.starter-icon {
-  color: var(--text-secondary);
-  margin-bottom: 13px;
-}
-
-.starter-card strong {
-  font-size: calc(12.5px * var(--ui-font-scale));
-  font-weight: 550;
-  color: var(--text);
-  margin-bottom: 6px;
-}
-
-.starter-card small {
-  font-size: calc(11px * var(--ui-font-scale));
-  color: var(--muted);
-  line-height: 1.5;
-}
-
-.starter-card > svg {
-  position: absolute;
-  right: 14px;
-  top: 18px;
-  color: var(--muted);
-}
-
-.local-note {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: calc(10.5px * var(--ui-font-scale));
-  color: var(--faint);
-  margin-top: 2px;
+@media (max-height: 785px) {
+  .welcome { padding-block: 16px; }
+  .welcome h1 { font-size: clamp(26px, 2.5vw, 34px); }
+  .welcome-art { margin-bottom: 2px; height: 108px; }
+  .welcome-description { margin-top: 9px; }
+  .setup-path { margin-block: 20px; }
+  .project-intro { padding-block: 0 20px; }
+  .starter-grid { margin-bottom: 20px; }
+  .starter-card { padding-block: 14px; }
+  .continue-project button { padding-block: 9px; }
 }

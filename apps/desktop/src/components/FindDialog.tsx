@@ -10,6 +10,8 @@ import {
   FileCode2,
   Loader2,
   MessagesSquare,
+  MessageSquare,
+  ShieldCheck,
   Search,
   X,
   ListFilter,
@@ -60,7 +62,7 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 function Hint({ children, loading = false }: { children: React.ReactNode; loading?: boolean }) {
   return (
     <div role="status" className="find-hint">
-      {loading && <Loader2 size={17} className="spin" />}
+      {loading ? <Loader2 size={19} className="spin" /> : <Search size={21} aria-hidden="true" />}
       {children}
     </div>
   );
@@ -117,21 +119,22 @@ function Titles({
       <div className="find-options">
         <span role="status">{hits.length} 条会话</span>
         {scope.workspace && (
-          <label>
+          <label title={scope.workspace}>
             <input type="checkbox" checked={local} onChange={e => setLocal(e.target.checked)} />
-            仅当前项目 · {scope.workspaceName} / {scope.deviceName}
+            <span>仅当前项目 · {scope.workspaceName} / {scope.deviceName}</span>
           </label>
         )}
       </div>
       <div className="find-results">
         {!hits.length && <Hint>{sessions.length ? '没有匹配的会话' : '新会话将在发送消息后出现在这里'}</Hint>}
         {hits.slice(0, limit).map(item => (
-          <button type="button" className="find-row" key={item.id} onClick={() => onOpen(item)}>
+          <button type="button" className="find-row find-session" key={item.id} onClick={() => onOpen(item)}>
+            <i aria-hidden="true">{item.modelReadOnly ? <ShieldCheck size={16} /> : <MessageSquare size={16} />}</i>
             <span className="find-meta">
-              <strong>{item.title}</strong>
+              <strong title={item.title}>{item.title}</strong>
               <time>{item.updatedAt.slice(0, 10)}</time>
             </span>
-            <span className="find-snippet">
+            <span className="find-snippet" title={item.workspace}>
               {basename(item.workspace)} · {item.deviceId === 'local' ? '本机' : '远端'}
               {item.modelReadOnly ? ' · 模型只读' : ''}
             </span>
@@ -608,6 +611,24 @@ function CodeSearch({
   );
 }
 
+function navigateResults(event: React.KeyboardEvent<HTMLDivElement>) {
+  if (event.altKey || event.shiftKey || event.ctrlKey || event.metaKey) return;
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+  const root = event.currentTarget;
+  const search = root.querySelector<HTMLInputElement>('input[type=search]:enabled');
+  const from = event.target;
+  if (!search || (from !== search && !(from instanceof HTMLButtonElement && from.matches('.find-row')))) return;
+  const rows = Array.from(root.querySelectorAll<HTMLButtonElement>('.find-row:enabled'));
+  if (!rows.length) return;
+  const items = [search, ...rows];
+  const direction = event.key === 'ArrowDown' ? 1 : -1;
+  const current = items.findIndex(item => item === from);
+  const next = (current + direction + items.length) % items.length;
+  event.preventDefault();
+  items[next].focus({ preventScroll: true });
+  items[next].scrollIntoView({ block: 'nearest' });
+}
+
 export default function FindDialog({
   initialMode,
   scope,
@@ -649,11 +670,12 @@ export default function FindDialog({
         ref={ref}
         className="find-inner"
         onKeyDown={e => {
-          if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
+          if (e.nativeEvent.isComposing || e.defaultPrevented) return;
+          if (e.key === 'Escape') {
             e.preventDefault();
             e.stopPropagation();
             onClose();
-          }
+          } else navigateResults(e);
         }}
       >
         <div className="find-tabs" role="group" aria-label="查找范围">
@@ -688,6 +710,11 @@ export default function FindDialog({
             onQuote={onQuote}
           />
         )}
+        <div className="find-keys" aria-hidden="true">
+          <kbd>↑</kbd><kbd>↓</kbd>选择
+          <kbd>Enter</kbd>{onQuote ? '引用' : '确认'}
+          <kbd>Esc</kbd>关闭
+        </div>
       </div>
     </WorkbenchDialog>
   );

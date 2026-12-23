@@ -63,16 +63,23 @@ export function mergeDraft(base: string, draft: string, disk: string): string | 
   );
 }
 
-export function locateMatch(
-  text: string,
-  { line, query }: { line: number; query: string },
-): Selection | undefined {
-  if (!Number.isSafeInteger(line) || line < 1 || !query) return;
+export function lineStart(text: string, line: number) {
+  if (!Number.isSafeInteger(line) || line < 1) return;
   let offset = 0;
   for (let n = 1; n < line; n++) {
     offset = text.indexOf('\n', offset) + 1;
     if (!offset) return;
   }
+  return offset;
+}
+
+export function locateMatch(
+  text: string,
+  { line, query }: { line: number; query: string },
+): Selection | undefined {
+  if (!query) return;
+  const offset = lineStart(text, line);
+  if (offset === undefined) return;
   const newline = text.indexOf('\n', offset);
   const found = text.slice(offset, newline < 0 ? text.length : newline).indexOf(query);
   if (found < 0) return;

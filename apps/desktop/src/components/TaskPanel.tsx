@@ -3,24 +3,13 @@ import {
   AlertCircle, ArrowUpRight, CheckCircle2, Circle, CircleDot,
   ClipboardList, Copy, Link2, ListChecks,
 } from 'lucide-react';
-import type { Activity, Json } from '../types';
-import { toolState } from '../utils/sessionEvents';
+import type { Activity, Notify } from '../types';
+import { toolState, toolTarget } from '../utils/sessionEvents';
 import { handoff, stepLabels, taskLabels, type Checkpoint } from '../utils/task';
 
 const filters = { all: '全部', files: '文件操作', attention: '需留意' };
 const stepIcons = { pending: Circle, in_progress: CircleDot, completed: CheckCircle2, blocked: AlertCircle };
 const PAGE = 32;
-
-function toolTarget(item: Activity) {
-  // Keep commands, tool output and file contents inside the original card.
-  if (!item.name?.startsWith('file_') || !item.args || item.args.length > 32_768) return '';
-  try {
-    const args: Json = JSON.parse(item.args);
-    return typeof args.path === 'string' ? args.path : '';
-  } catch {
-    return '';
-  }
-}
 
 function findEvidence(tools: Activity[], callId: string) {
   const matches = tools.filter(item => item.operationId === callId || item.callId === callId);
@@ -33,7 +22,7 @@ export default function TaskPanel({ checkpoint, activities, onJump, notify }: {
   checkpoint: Checkpoint | null;
   activities: Activity[];
   onJump: (item: Activity) => void;
-  notify: (message: string) => void;
+  notify: Notify;
 }) {
   const [filter, setFilter] = useState<keyof typeof filters>('all');
   const [limit, setLimit] = useState(PAGE);
@@ -49,14 +38,14 @@ export default function TaskPanel({ checkpoint, activities, onJump, notify }: {
     if (!checkpoint) return;
     try {
       await navigator.clipboard.writeText(handoff(checkpoint));
-      notify('已复制交接摘要');
+      notify('已复制交接摘要', 'success');
     } catch {
       notify('无法写入剪贴板，请检查系统权限');
     }
   }
 
   return (
-    <div className="task-panel" aria-label="会话任务">
+    <div className="task-panel" role="region" aria-label="会话任务">
       {checkpoint ? (
         <section className="task-plan">
           <div className="task-heading">

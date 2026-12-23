@@ -50,7 +50,6 @@ export default function FilePanel({
 
   return (
     <>
-      {' '}
       <div className="inspector-heading">
         <span title={currentDir !== '.' ? currentDir : workspace}>
           {workspace
@@ -79,7 +78,7 @@ export default function FilePanel({
               ← 文件
             </button>
             <span title={file.path}>
-              {basename(file.path)}
+              <strong>{basename(file.path)}</strong>
               {dirty && (
                 <em className="file-dirty-badge" title="有未保存的修改">
                   ● 未保存

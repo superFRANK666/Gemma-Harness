@@ -1,6 +1,7 @@
 import { ListChecks, FileDiff, Folder, Monitor } from 'lucide-react';
 import type { ComponentProps } from 'react';
 import type { Inspector } from '../utils/useInspector';
+import InspectorFrame from './InspectorFrame';
 import FilePanel from './FilePanel';
 import TaskPanel from './TaskPanel';
 import GitPanel from './GitPanel';
@@ -27,14 +28,14 @@ export default function InspectorPanel({
 }: Props) {
   const { panel, setPanel } = inspector;
   return (
-    <aside className="inspector">
-      <div className="inspector-tabs">
+    <InspectorFrame>
+      <div className="inspector-tabs" role="group" aria-label="详情视图">
         {(
           [
-            { id: 'files', icon: <Folder size={14} />, label: '文件' },
-            { id: 'task', icon: <ListChecks size={14} />, label: '任务' },
-            { id: 'diff', icon: <FileDiff size={14} />, label: 'Git 变更' },
-            { id: 'desktop', icon: <Monitor size={14} />, label: '电脑' },
+            { id: 'files', icon: <Folder size={15} />, label: '文件' },
+            { id: 'task', icon: <ListChecks size={15} />, label: '任务' },
+            { id: 'diff', icon: <FileDiff size={15} />, label: 'Git 变更' },
+            { id: 'desktop', icon: <Monitor size={15} />, label: '电脑' },
           ] as const
         ).map(tab => (
           <button
@@ -49,7 +50,7 @@ export default function InspectorPanel({
           </button>
         ))}
       </div>
-      <div className="inspector-body">
+      <div id="inspector-content" className="inspector-body" key={panel}>
         {panel === 'task' ? (
           <TaskPanel key={chatKey} {...task} />
         ) : panel === 'files' ? (
@@ -60,6 +61,6 @@ export default function InspectorPanel({
           <ComputerPanel key={inspector.computerKind} {...{ inspector, deviceName, onOpenSettings }} />
         )}
       </div>
-    </aside>
+    </InspectorFrame>
   );
 }

@@ -2,9 +2,9 @@
 .toast {
   position: fixed;
   z-index: 40;
-  bottom: 48px;
+  bottom: max(52px, 3.5rem);
   left: 50%;
-  transform: translateX(-50%);
+  translate: -50% 0;
   max-width: min(700px, 90vw);
   display: flex;
   align-items: flex-start;
@@ -12,10 +12,10 @@
   border: 1px solid var(--warning-line);
   background: var(--warning-bg);
   color: var(--warning);
-  border-radius: 9px;
+  border-radius: 13px;
   padding: 12px 15px;
-  box-shadow: 0 8px 30px var(--shadow);
-  font-size: calc(11.5px * var(--ui-font-scale));
+  box-shadow: var(--float-shadow);
+  font-size: .97rem;
   line-height: 1.6;
   animation: appear 0.2s;
 }
@@ -23,7 +23,11 @@
 .toast > svg {
   flex-shrink: 0;
   margin-top: 2px;
-  color: var(--warning);
+}
+.toast.success {
+  background: var(--success-bg);
+  border-color: var(--success);
+  color: var(--success);
 }
 
 .toast > span {
@@ -31,10 +35,11 @@
   max-height: 170px;
   overflow: auto;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .toast > button {
-  color: var(--warning);
+  color: inherit;
   display: flex;
   margin-top: 1px;
 }
@@ -58,38 +63,12 @@
 @keyframes appear {
   from {
     opacity: 0;
-    translate: 0 5px;
+    transform: translateY(5px);
   }
   to {
     opacity: 1;
-    translate: 0 0;
+    transform: translateY(0);
   }
-}
-
-/* Accent Highlights */
-.new-chat,
-.icon-button.active,
-.project-item.selected,
-.session-item.selected,
-.settings-sidebar nav button.selected,
-.connection-tabs button.selected {
-  background: var(--accent-dark);
-  color: var(--accent);
-  border-color: var(--accent-muted);
-}
-
-.new-chat:hover {
-  background: var(--accent-dark);
-  border-color: var(--accent-muted);
-  color: var(--accent);
-}
-
-.toggle.on,
-.status-dot.configured,
-.context-track > i,
-.inspector-tabs button.selected:after {
-  background: var(--accent);
-  border-color: var(--accent);
 }
 
 input[type='radio'],
@@ -113,4 +92,63 @@ code,
 .invitation textarea,
 .tool-card summary strong {
   font-family: var(--font-code);
+}
+
+progress {
+  height: 6px;
+  accent-color: var(--accent);
+  border: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--line-strong);
+}
+progress[value] { appearance: none; }
+progress::-webkit-progress-bar { background: var(--line-strong); }
+progress::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: 8px;
+  transition: width .32s var(--ease);
+}
+
+.shortcut-dialog {
+  margin: auto;
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line-strong);
+  width: min(440px, 92vw);
+  max-height: 90vh;
+  padding: 0;
+  box-shadow: var(--float-shadow);
+}
+.shortcut-dialog > div { padding: 20px 24px 24px; }
+.shortcut-dialog header, .shortcut-dialog dl div, .shortcut-dialog dd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.shortcut-dialog h2 { flex: 1; font-size: 1.29rem; margin: 0; }
+.shortcut-dialog header > svg { color: var(--accent); }
+.shortcut-dialog h3 { margin: 16px 0 8px; font-size: .94rem; color: var(--muted); }
+.shortcut-dialog dl { margin: 0; }
+.shortcut-dialog dl div { justify-content: space-between; padding-block: 5px; }
+.shortcut-dialog dd { gap: 4px; }
+.shortcut-dialog kbd {
+  padding: 4px 6px;
+  min-width: 24px;
+  background: var(--surface-low);
+  border: 1px solid var(--line-strong);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  text-align: center;
+}
+dialog[open], .settings-modal, .context-options, .project-menu, .performance-panel, .update-panel {
+  animation: appear .16s var(--ease);
+}
+dialog::backdrop { background: var(--overlay); }
+
+@keyframes reveal {
+  from { opacity: .45; }
+  to { opacity: 1; }
 }

@@ -1,4 +1,6 @@
 export type Json = Record<string, unknown>;
+export type Notice = { message: string; tone: 'success' | 'warning' };
+export type Notify = (value: unknown, tone?: Notice['tone']) => void;
 
 export interface Connection {
   id: string;
@@ -52,6 +54,7 @@ export interface AppearanceConfig {
   fontSize: number;
   codeFontFamily: 'system' | 'mono';
   codeFontSize: number;
+  reduceMotion?: boolean;
 }
 
 export interface Project {
