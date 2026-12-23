@@ -18,7 +18,8 @@ function findEvidence(tools: Activity[], callId: string) {
   return ['done', 'empty'].includes(toolState(item).tone) ? item : null;
 }
 
-export default function TaskPanel({ checkpoint, activities, onJump, notify }: {
+export default function TaskPanel({ running, checkpoint, activities, onJump, notify }: {
+  running: boolean;
   checkpoint: Checkpoint | null;
   activities: Activity[];
   onJump: (item: Activity) => void;
@@ -49,14 +50,14 @@ export default function TaskPanel({ checkpoint, activities, onJump, notify }: {
       {checkpoint ? (
         <section className="task-plan">
           <div className="task-heading">
-            <span><ListChecks size={15} />模型最近记录</span>
+            <span><ListChecks size={15} />{running ? "正在执行" : "上次记录"}</span>
             <button type="button" onClick={copySummary} title="复制交接摘要" aria-label="复制交接摘要">
               <Copy size={13} /> 复制摘要
             </button>
           </div>
           <h3>{checkpoint.objective}</h3>
           <div className={`task-progress ${checkpoint.status}`}>
-            <span>{taskLabels[checkpoint.status]}</span>
+            <span>{!running && checkpoint.status === 'active' ? '上次未完成' : taskLabels[checkpoint.status]}</span>
             <progress aria-label="已完成步骤" value={completed} max={checkpoint.steps.length} />
             <span>{completed} / {checkpoint.steps.length}</span>
           </div>

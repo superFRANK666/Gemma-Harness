@@ -187,11 +187,11 @@ export default function DeviceSettings({
         ))}
       </div>
 
-      <div className="settings-card">
-        <h3>
+      <details className="settings-card">
+        <summary>
           <Radio size={16} />
-          将本机作为执行设备
-        </h3>
+          将本机作为执行设备 · 配对与主控授权
+        </summary>
         <p className="settings-intro">
           请先选择本机和要共享的目录，在已登录的图形会话中运行。开启后，已配对主控可以操作所选工作目录、运行命令和使用桌面工具。
         </p>
@@ -285,7 +285,7 @@ export default function DeviceSettings({
                 ))}
           </>
         )}
-      </div>
+      </details>
     </>
   );
 }

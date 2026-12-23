@@ -301,6 +301,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn stale_settings_cannot_reset_an_opened_project() -> Result<()> {
+        let data = tempfile::tempdir()?;
+        let project = tempfile::tempdir()?;
+        let harness = Harness::open(data.path().into())?;
+        let stale = harness.config();
+        harness
+            .open_project(&json!({"workspace":project.path()}))
+            .await?;
+        let current = harness.config();
+        let error = harness
+            .command(json!({"action":"save_settings","config":stale,"expectedConfig":stale}))
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("重新打开设置"));
+        drop(harness);
+        let reopened = Harness::open(data.path().into())?;
+        assert_eq!(reopened.config()["workspace"], current["workspace"]);
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn failed_settings_write_rolls_back_registry_and_in_memory_selection() -> Result<()> {
         let data = tempfile::tempdir()?;
         let first = tempfile::tempdir()?;

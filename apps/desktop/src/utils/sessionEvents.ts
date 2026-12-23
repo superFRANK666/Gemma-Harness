@@ -96,6 +96,25 @@ export function toolState(item: Activity): { label: string; tone: ToolTone } {
   };
 }
 
+export function groupReads(items: Activity[]) {
+  const groups: Activity[][] = [];
+  let batch: Activity[] = [];
+  for (const item of items) {
+    if (item.role === 'tool' && ['file_read', 'file_list', 'file_search'].includes(item.name ?? '') &&
+        !item.bookmarked && toolState(item).tone === 'done') {
+      if (!batch.length || batch[0].deviceId !== item.deviceId) {
+        batch = [];
+        groups.push(batch);
+      }
+      batch.push(item);
+    } else {
+      batch = [];
+      groups.push([item]);
+    }
+  }
+  return groups;
+}
+
 export function terminalCommand(raw?: string): string {
   if (!raw) return '';
   try {

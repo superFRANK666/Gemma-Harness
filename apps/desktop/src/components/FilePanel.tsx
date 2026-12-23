@@ -30,10 +30,11 @@ export default function FilePanel({
     onReview,
     onCloseFile,
     onFileTextChange,
-    saveFile: onSaveFile,
+    saveFile,
     readFile: onReadFile,
     editorRef,
   } = inspector;
+  const onSaveFile = async () => { await saveFile(); };
   const { path: currentDir, busy: inspecting } = directory;
   const [discardConfirm, setDiscardConfirm] = useState(false);
   useEffect(() => {

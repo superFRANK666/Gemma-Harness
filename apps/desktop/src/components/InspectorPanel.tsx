@@ -50,16 +50,19 @@ export default function InspectorPanel({
           </button>
         ))}
       </div>
-      <div id="inspector-content" className="inspector-body" key={panel}>
-        {panel === 'task' ? (
-          <TaskPanel key={chatKey} {...task} />
-        ) : panel === 'files' ? (
-          <FilePanel {...{ inspector, chatKey, workspaceName, onFind, onQuote }} />
-        ) : panel === 'diff' ? (
-          <GitPanel inspector={inspector} />
-        ) : (
-          <ComputerPanel key={inspector.computerKind} {...{ inspector, deviceName, onOpenSettings }} />
+      <div id="inspector-content" className="inspector-body">
+        {(panel === 'files' || inspector.file) && (
+          <div className="panel-slot" hidden={panel !== 'files'}>
+            <FilePanel {...{ inspector, chatKey, workspaceName, onFind, onQuote }} />
+          </div>
         )}
+        {(panel === 'diff' || inspector.diff.data) && (
+          <div className="panel-slot" hidden={panel !== 'diff'}>
+            <GitPanel inspector={inspector} />
+          </div>
+        )}
+        {panel === 'task' && <TaskPanel key={chatKey} {...task} />}
+        {panel === 'desktop' && <ComputerPanel key={inspector.computerKind} {...{ inspector, deviceName, onOpenSettings }} />}
       </div>
     </InspectorFrame>
   );

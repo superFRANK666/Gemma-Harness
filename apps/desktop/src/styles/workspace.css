@@ -1,0 +1,87 @@
+.startup {
+  height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 14px;
+  color: var(--text-secondary);
+}
+.startup svg { color: var(--accent); }
+.setup-progress, .action-strip, .search-block, .draft-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: max(12px, .92rem);
+}
+.setup-progress { margin: 18px 0 10px; color: var(--text-secondary); }
+.setup-progress span + span::before { content: ' / '; margin-right: 8px; color: var(--faint); }
+.action-strip, .search-block {
+  flex-wrap: wrap;
+  padding: 8px 14px;
+  background: var(--surface-low);
+  color: var(--text-secondary);
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.action-strip { justify-content: center; }
+.search-block { padding: 18px; }
+.search-block strong, .search-block p { width: 100%; margin: 0; }
+.search-block + .find-inner { display: none; }
+.draft-tools { justify-content: end; padding-inline: var(--content-gutter); }
+.action-strip button, .search-block button, .draft-tools button, .diff-jump, .unsaved-link {
+  min-height: 28px;
+  padding: 4px 9px;
+  border-radius: 7px;
+  font-size: max(12px, .9rem);
+  color: var(--accent);
+  background: var(--accent-dark);
+}
+.draft-tools button, .diff-jump { background: transparent; color: var(--muted); }
+.action-strip button:hover, .search-block button:hover, .draft-tools button:hover, .diff-jump:hover { background: var(--surface-raised); }
+.binding-note, .session-origin, .target-name {
+  color: var(--muted);
+  font-size: max(12px, .88rem);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.target-name { color: inherit; min-width: 0; }
+.binding-note { max-width: 19vw; }
+.session-origin { display: block; margin-top: 3px; }
+.session-item:has(.session-origin) { height: auto; min-height: 49px; }
+.workspace-path, .statusbar button, .read-mode, .tool-card summary small { font-size: max(12px, .9rem); }
+.session-menu-button.icon-button, .sidebar-section .icon-button, .message-label button { min-width: 28px; min-height: 28px; }
+.status-dot.configured { background: var(--muted); }
+.panel-slot:not([hidden]) { display: flex; flex: 1; min-height: 0; flex-direction: column; }
+.panel-slot[hidden] { display: none; }
+.project-intro h1 { font-size: clamp(24px, 2.4vw, 36px); overflow-wrap: anywhere; }
+.send-button.setup-action { width: auto; min-width: 76px; padding-inline: 12px; font-size: .95rem; }
+.toast { top: max(64px, 4rem); bottom: auto; max-height: 30vh; overflow: auto; }
+.main-area[data-terminal] .composer textarea { max-height: clamp(72px, calc(43vh - 214px), 220px); }
+.main-area[data-terminal] .composer-area { padding-block: 6px 10px; }
+.terminal-panel { position: relative; height: clamp(140px, calc(28vh - 50px), 330px); }
+.terminal-resize {
+  position: absolute;
+  z-index: 2;
+  top: -4px;
+  left: 0;
+  right: 0;
+  height: 8px;
+  cursor: row-resize;
+  touch-action: none;
+}
+.terminal-resize:is(:hover, :focus-visible) { background: var(--accent-muted); }
+.settings-card > summary { cursor: pointer; font-weight: 600; color: var(--text-secondary); padding-block: 6px; }
+.settings-card[open] > summary { margin-bottom: 12px; }
+@media (max-height: 780px) {
+  .settings-content { padding-block: 12px; }
+  .settings-content .model-configuration { gap: 10px; }
+  .settings-content .settings-card { padding: 12px; }
+  .model-source-actions button { padding: 8px 12px; min-height: 52px; }
+  .model-configuration .settings-intro { margin-block: 0 8px; }
+  .project-home .project-intro { margin-bottom: 18px; }
+  .project-home .continue-project { margin-block: 12px; }
+  .binding-note { max-width: 15vw; }
+}
+.read-group > summary { cursor: pointer; color: var(--text-secondary); padding: 8px; }
+.main-area[data-collapsed] .inspector { display: none; }

@@ -158,6 +158,7 @@ test('a device check uses saved settings and saving general permissions does not
   await expect(page.locator('.diagnostic-report')).toContainText('available');
   expect((await requests(page)).map(r => r.action)).not.toContain('save_settings');
   await button(page, '取消').click();
+  await button(page, '放弃修改').click();
   await button(page, '执行设备 工作站').click();
   await expect(dialog).toContainText(history.workspace);
   await button(page, '工具与扩展').click();
@@ -353,7 +354,8 @@ test('large session histories are paged and keep a selected result outside the p
   const search = page.getByRole('searchbox', { name: '搜索会话标题' });
   await search.fill('旧会话 2999');
   await search.press('Enter');
-  await expect(page.locator('.session-item.selected')).toHaveText('旧会话 2999');
+  await expect(page.locator('.session-item.selected')).toHaveAccessibleName('旧会话 2999');
+  await expect(page.locator('.session-item.selected')).toContainText('offsite');
   await expect(page.locator('.session-item')).toHaveCount(121);
 });
 

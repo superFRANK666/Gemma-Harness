@@ -14,6 +14,9 @@ import {
 
 export interface Conversation {
   session: Session | null;
+  pendingDraft?: Conversation;
+  parked?: Conversation;
+  recovery?: { input: string; attachments: ImageAttachment[] };
   modelReadOnly: boolean;
   checkpoint: Checkpoint | null;
   activities: Activity[] | null;
@@ -56,8 +59,8 @@ export function releaseConversationHistory(chats: Map<string, Conversation>, key
   const chat = chats.get(key);
   if (!chat || chat.running) return;
   const { session, input, attachments, command, terminal } = chat;
-  if (session && (input || attachments.length || command || terminal)) {
-    chats.set(key, { ...emptyConversation, session, input, attachments, command, terminal });
+  if (session && (input || attachments.length || command || terminal || chat.recovery)) {
+    chats.set(key, { ...emptyConversation, session, input, attachments, command, terminal, recovery: chat.recovery });
   } else {
     chats.delete(key);
   }

@@ -57,6 +57,11 @@ export default function GitPanel({ inspector }: { inspector: Inspector }) {
                     +{item.additions} -{item.deletions}
                   </small>
                 </summary>
+                <button className="diff-jump" onClick={() => {
+                  const hunk = item.lines.find(line => line.text.startsWith('@@'))?.text;
+                  const line = Number(hunk?.match(/\+(\d+)/)?.[1]);
+                  void inspector.readFile(item.path, line ? { line, query: '' } : undefined);
+                }}>打开文件 ↗</button>
                 <div className={'diff-lines' + (wrap ? ' wrapped' : '')}>
                   {item.lines.map((line, lineIdx) => (
                     <div key={lineIdx} className={`diff-line ${line.type}`}>

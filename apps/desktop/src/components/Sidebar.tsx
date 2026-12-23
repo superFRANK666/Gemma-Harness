@@ -12,6 +12,8 @@ interface Props extends SessionProps {
   workspaceName: string;
   deviceId: string;
   shortcut: string;
+  newTarget: string;
+  onDefault?: () => void;
   onNewChat: () => void;
   onFind: () => void;
   onShortcuts: () => void;
@@ -29,7 +31,7 @@ export default function Sidebar({
   workspaceName,
   deviceId,
   shortcut,
-  onNewChat,
+  newTarget, onDefault, onNewChat,
   onFind,
   onShortcuts,
   onSelectWorkspace,
@@ -51,10 +53,11 @@ export default function Sidebar({
         <Mark small />
         <span>harness</span>
       </div>
-      <button type="button" className="new-chat" onClick={onNewChat}>
-        <Plus size={18} /> 新会话 <kbd>{shortcut} N</kbd>
+      <button type="button" className="new-chat" aria-label="新会话" title={newTarget ? "在 " + newTarget + " 新建会话" : "新会话"} onClick={onNewChat}>
+        <Plus size={18} /> 新会话 {newTarget && <span className="target-name">· {newTarget}</span>} <kbd>{shortcut} N</kbd>
       </button>
 
+      {onDefault && <button className="nav-item" onClick={onDefault}>回到默认项目</button>}
       <button type="button" className="nav-item" onClick={onFind} title="搜索会话标题、消息、收藏与项目代码">
         <Search size={16} />
         搜索与收藏<kbd>{shortcut} K</kbd>

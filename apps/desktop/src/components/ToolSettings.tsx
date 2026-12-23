@@ -119,11 +119,11 @@ export default function ToolSettings({
         {report && <Report value={report} />}
       </div>
 
-      <div className="settings-card">
-        <h3>
+      <details className="settings-card">
+        <summary>
           <Braces size={16} />
-          MCP 扩展 · stdio
-        </h3>
+          MCP 扩展 · stdio　{draft.mcpServers.length} 个服务
+        </summary>
         <p className="settings-intro">
           MCP 服务按需发现；无法转换的工具会单独标记，不影响其他工具和普通对话。
         </p>
@@ -218,7 +218,7 @@ export default function ToolSettings({
           <Plus size={14} />
           添加扩展
         </button>
-      </div>
+      </details>
     </>
   );
 }

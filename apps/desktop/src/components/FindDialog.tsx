@@ -630,7 +630,9 @@ function navigateResults(event: React.KeyboardEvent<HTMLDivElement>) {
 }
 
 export default function FindDialog({
+  suspended,
   initialMode,
+  unsaved, onSaveFile, onEdit,
   scope,
   sessions,
   sessionId,
@@ -639,7 +641,11 @@ export default function FindDialog({
   onClose,
   onQuote,
 }: {
+  suspended: boolean;
   initialMode: FindMode;
+  unsaved?: string;
+  onSaveFile: () => Promise<boolean | undefined>;
+  onEdit: () => void;
   onQuote?: (text: string) => void;
   scope: Scope;
   sessions: Session[];
@@ -650,6 +656,19 @@ export default function FindDialog({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [mode, setMode] = useState(initialMode);
+  const [pending, setPending] = useState<{ go: () => void; target: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+  function guard(target: string, go: () => void, blocked = !!unsaved) {
+    if (!blocked) return go();
+    setSaveFailed(false);
+    setPending({ target, go });
+  }
+  const openMessage: OpenMessage = (session, seq) => guard(session.title, () => onOpenMessage(session, seq),
+    !!unsaved && (scope.workspace !== session.workspace || scope.deviceId !== session.deviceId));
+  useEffect(() => {
+    if (saving && !unsaved && pending) pending.go();
+  }, [saving, unsaved, pending]);
   const filters = {
     titles: useMessageFilter(),
     messages: useMessageFilter(),
@@ -659,14 +678,28 @@ export default function FindDialog({
   const modes: FindMode[] = onQuote ? ['messages', 'bookmarks'] : (Object.keys(tabs) as FindMode[]);
   useLayoutEffect(() => {
     ref.current?.querySelector<HTMLInputElement>('input[type=search]')?.focus();
-  }, [mode]);
+  }, [mode, suspended]);
+  if (suspended) return null;
   return (
     <WorkbenchDialog
       label={onQuote ? '引用历史消息' : '搜索与收藏'}
       className="find-dialog"
-      onClose={onClose}
+      onClose={pending ? () => setPending(null) : onClose}
     >
+      {pending && <div className="search-block" role="alert">
+        <strong>{unsaved} 有未保存的修改</strong>
+        <p>保存后打开「{pending.target}」</p>
+        {saveFailed && <p>未能保存，请返回编辑器检查磁盘版本。搜索和草稿已保留。</p>}
+        <button autoFocus disabled={saving} onClick={async () => {
+          setSaving(true);
+          const success = await onSaveFile();
+          if (!success) { setSaving(false); setSaveFailed(true); }
+        }}>保存后继续</button>
+        <button disabled={saving} onClick={() => { setPending(null); onEdit(); }}>返回编辑</button>
+        <button disabled={saving} onClick={() => setPending(null)}>取消跳转</button>
+      </div>}
       <div
+        inert={!!pending}
         ref={ref}
         className="find-inner"
         onKeyDown={e => {
@@ -696,16 +729,16 @@ export default function FindDialog({
           <p className="quote-hint">点击一条结果，将正文插入当前草稿。长消息最多引用前 8000 个字符。</p>
         )}
         {mode === 'titles' ? (
-          <Titles filter={filters.titles} scope={scope} sessions={sessions} onOpen={onOpenMessage} />
+          <Titles filter={filters.titles} scope={scope} sessions={sessions} onOpen={openMessage} />
         ) : mode === 'code' ? (
-          <CodeSearch sessionId={sessionId} scope={scope} onOpen={onOpenFile} filter={filters.code} />
+          <CodeSearch sessionId={sessionId} scope={scope} onOpen={(path, match) => guard(path, () => onOpenFile(path, match))} filter={filters.code} />
         ) : (
           <Library
             key={mode}
             bookmarksOnly={mode === 'bookmarks'}
             scope={scope}
             sessions={sessions}
-            onOpen={onOpenMessage}
+            onOpen={openMessage}
             filter={filters[mode]}
             onQuote={onQuote}
           />

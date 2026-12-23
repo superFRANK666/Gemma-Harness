@@ -81,9 +81,21 @@ export default function Settings({
   }, [tab]);
 
   const savedConfigRef = useRef(config);
-  useLayoutEffect(() => {
-    savedConfigRef.current = config;
-  }, [config]);
+  const [confirmClose, setConfirmClose] = useState(false);
+  const changed = (keys: (keyof Config)[]) => keys.some(k => JSON.stringify(config[k]) !== JSON.stringify(draft[k]));
+  const changes = [
+    changed(['connections', 'selectedConnectionId', 'engineConfig']) && '模型',
+    changed(['workspace', 'deviceId']) && '设备',
+    changed(['mcpServers', 'toolPermissions']) && '工具',
+    changed(['appearance']) && '外观',
+  ].filter(Boolean);
+  const protect = changes.some(label => label !== '外观') || !!mcpName || !!mcpCommand || mcpArgs.trim() !== '[]' || !!invitation;
+  const versionOnly = tab === 'version' && !changes.length;
+  const candidate = draft.connections.find(c => c.id === selected);
+  const setup = tab === 'models' && candidate?.model.trim() && candidate.id !== 'managed-llama' &&
+    !config.connections.find(c => c.id === config.selectedConnectionId)?.model?.trim();
+
+  // Keep the revision the user started editing until a save or an explicit refresh.
 
   useLayoutEffect(() => {
     onDirtyChange(
@@ -121,7 +133,12 @@ export default function Settings({
   }, []);
 
   const closeSettingsRef = useRef<() => void>(() => {});
-  function closeSettings() {
+  function closeSettings(force = false) {
+    if (!force && busy === 'save') return;
+    if (!force && protect && !busy) {
+      setConfirmClose(true);
+      return;
+    }
     closedRef.current = true;
     const operationId = diagnosisOperationRef.current;
     diagnosisOperationRef.current = null;
@@ -129,7 +146,7 @@ export default function Settings({
     applyAppearance(savedConfigRef.current.appearance);
     onClose();
   }
-  closeSettingsRef.current = closeSettings;
+  closeSettingsRef.current = () => confirmClose ? setConfirmClose(false) : closeSettings();
 
   useEffect(() => {
     const onEsc = (event: KeyboardEvent) => {
@@ -166,17 +183,43 @@ export default function Settings({
     dirtyEditor &&
     (dirtyEditor.workspace !== draft.workspace || dirtyEditor.deviceId !== draft.deviceId);
 
-  async function saveConfiguration() {
+  async function saveConfiguration(value = draft) {
     if (changesBinding && discardTarget !== destination) {
       throw new Error('切换工作目录或设备将关闭当前文件。请取消设置并保存文件，或确认放弃修改。');
     }
-    const saved = await api<Config>('save_settings', { config: draft });
+    const saved = await api<Config>('save_settings', { config: value, expectedConfig: savedConfigRef.current });
     acceptSaved(saved);
     return saved;
   }
 
-  async function save() {
+  async function saveModel() {
+    const base = savedConfigRef.current;
+    const connection = draft.connections.find(c => c.id === selected);
+    if (!connection) throw new Error('请选择连接');
+    const others = base.connections.filter(c => c.id !== connection.id);
+    const connections = base.connections.some(c => c.id === selected)
+      ? base.connections.map(c => c.id === selected ? connection : c)
+      : [...others, connection];
+    const saved = await api<Config>('save_settings', { config: { ...base, connections }, expectedConfig: base });
+    savedConfigRef.current = saved;
+    onSave(saved);
+    setDraft(d => ({ ...d, connections: d.connections.map(c => c.id === selected
+      ? saved.connections.find(item => item.id === selected) ?? c : c) }));
+    return saved;
+  }
+
+  async function save(verify = false) {
     await task('save', async () => {
+      if (verify && candidate) {
+        const result = await api('discover', { connection: candidate });
+        if (closedRef.current) return;
+        const models = Array.isArray(result.models) ? result.models : (result.models as {data?: unknown[]})?.data ?? result.data;
+        if (!Array.isArray(models) || !models.some(m => m.id === candidate.model.trim() || m.key === candidate.model.trim()))
+          throw new Error('未在服务中找到该模型，请检查地址和模型 ID。也可直接保存手动配置。');
+        await saveConfiguration({ ...draft, selectedConnectionId: candidate.id });
+        closeSettings(true);
+        return;
+      }
       const { appearance: _draftAppearance, ...draftSettings } = draft;
       const { appearance: _savedAppearance, ...savedSettings } = savedConfigRef.current;
       const appearanceChanged =
@@ -193,7 +236,7 @@ export default function Settings({
       } else {
         await saveConfiguration();
       }
-      if (!closedRef.current) closeSettings();
+      if (!closedRef.current) closeSettings(true);
     });
   }
 
@@ -250,7 +293,7 @@ export default function Settings({
         <div className="settings-main">
           <header>
             <h2>{tabs.find(t => t.id === tab)?.label}</h2>
-            <button type="button" className="icon-button" aria-label="关闭设置" onClick={closeSettings}>
+            <button type="button" className="icon-button" aria-label="关闭设置" onClick={() => closeSettings()}>
               <X size={19} />
             </button>
           </header>
@@ -288,7 +331,7 @@ export default function Settings({
                   closedRef,
                   diagnosisOperationRef,
                   acceptSaved,
-                  saveConfiguration,
+                  saveConfiguration, saveModel,
                 }}
               />
             )}
@@ -302,6 +345,11 @@ export default function Settings({
             {tab === 'tools' && <ToolSettings {...page} saved={config} extension={extension} />}
           </div>
 
+          {confirmClose && <div className="action-strip" role="alert">
+            放弃尚未保存的设置？
+            <button autoFocus onClick={() => setConfirmClose(false)}>继续编辑</button>
+            <button onClick={() => closeSettings(true)}>放弃修改</button>
+          </div>}
           <footer>
             <span>
               {changesBinding ? (
@@ -316,17 +364,20 @@ export default function Settings({
               ) : (
                 <>
                   <ShieldCheck size={12} />
-                  {desktop ? '设置仅保存在本机' : '浏览器预览 · 系统功能需桌面应用'}
+                  {changes.length ? '待保存 · ' + changes.join('、') : desktop ? '设置仅保存在本机' : '浏览器预览 · 系统功能需桌面应用'}
                 </>
               )}
             </span>
-            <button type="button" className="secondary-button" onClick={closeSettings}>
-              取消
+            <button type="button" className="secondary-button" onClick={() => closeSettings()}>
+              {versionOnly ? "关闭" : "取消"}
             </button>
-            <button type="button" className="primary-button" disabled={!!busy} onClick={() => void save()}>
+            {!versionOnly && <button type="button" className={setup ? "secondary-button" : "primary-button"} disabled={!!busy} onClick={() => void save()}>
               {busy === 'save' ? <Loader2 size={14} className="spin" /> : <Check size={14} />}
               保存设置
-            </button>
+            </button>}
+            {setup && <button type="button" className="primary-button" disabled={!!busy} onClick={() => void save(true)}>
+              {busy === 'save' ? '正在验证…' : '验证并用于新会话'}
+            </button>}
           </footer>
         </div>
       </section>

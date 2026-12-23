@@ -35,6 +35,12 @@ export default function SessionList({
   const [limit, setLimit] = useState(PAGE_SIZE);
   const visible = sessions.slice(0, limit);
   if (current && !visible.some(item => item.id === current.id)) visible.unshift(current);
+  const titles = new Set<string>();
+  const repeated = new Set<string>();
+  for (const item of visible) {
+    if (titles.has(item.title)) repeated.add(item.title);
+    titles.add(item.title);
+  }
   return (
     <>
       {sessions.length > 0 && (
@@ -49,7 +55,8 @@ export default function SessionList({
             <button
               type="button"
               className={`session-item ${current?.id === session.id ? 'selected' : ''}`}
-              title={session.title}
+              aria-label={session.title}
+              title={[session.title, session.workspace, session.deviceId, session.updatedAt.slice(0, 10)].join(' · ')}
               aria-current={current?.id === session.id || undefined}
               aria-description={
                 runningChats.has(session.id) ? '会话运行中' : session.modelReadOnly ? '模型只读' : undefined
@@ -64,7 +71,10 @@ export default function SessionList({
               ) : (
                 <MessageSquare size={14} aria-hidden="true" />
               )}
-              <span>{session.title}</span>
+              <span>{session.title}
+                {(repeated.has(session.title) || session.deviceId !== 'local') &&
+                  <small className="session-origin">{session.workspace.split(/[\\/]/).slice(-2).join('/')} · {session.deviceId === 'local' ? '本机' : session.deviceId}</small>}
+              </span>
               {session.modelReadOnly && (
                 <ShieldCheck size={13} aria-hidden="true" className="session-readonly" />
               )}

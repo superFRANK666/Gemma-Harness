@@ -94,6 +94,8 @@ export default function TerminalPanel({
   onClearTerminal: () => void;
   onClose: () => void;
 }) {
+  const [height, setHeight] = useState<number>();
+  const resize = (value: number) => setHeight(Math.round(Math.max(136, Math.min(value, window.innerHeight * .46))));
   const outputRef = useRef<HTMLPreElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const pendingCaretRef = useRef<number | null>(null);
@@ -142,7 +144,24 @@ export default function TerminalPanel({
   }
 
   return (
-    <section className="terminal-panel">
+    <section className="terminal-panel" style={{ height, maxHeight: '46vh' }}>
+      <div className="terminal-resize" role="separator" aria-label="调整终端高度"
+        aria-orientation="horizontal" tabIndex={0} aria-valuemin={136}
+        aria-valuemax={Math.round(window.innerHeight * .46)}
+        aria-valuenow={height ?? Math.round(Math.min(330, Math.max(140, window.innerHeight * .28 - 50)))}
+        onDoubleClick={() => setHeight(undefined)}
+        onKeyDown={event => {
+          if (event.key === 'Home') setHeight(undefined);
+          if (!['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+          event.preventDefault();
+          resize(event.currentTarget.parentElement!.clientHeight + (event.key === 'ArrowUp' ? 20 : -20));
+        }}
+        onPointerDown={event => event.currentTarget.setPointerCapture(event.pointerId)}
+        onPointerMove={event => {
+          if (event.currentTarget.hasPointerCapture(event.pointerId))
+            resize(event.currentTarget.parentElement!.getBoundingClientRect().bottom - event.clientY);
+        }}
+      />
       <div className="terminal-heading">
         <span>
           <Terminal size={13} /> 终端 · {deviceName}

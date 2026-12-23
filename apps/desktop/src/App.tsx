@@ -43,9 +43,9 @@ import {
   emptyConversation,
 } from './utils/conversation';
 
-import { basename } from './utils/sessionEvents';
+import { basename, groupReads } from './utils/sessionEvents';
 import { useTerminal } from './utils/useTerminal';
-import { useSessions } from './utils/useSessions';
+import { draftKey, useSessions } from './utils/useSessions';
 import { useProjects } from './utils/useProjects';
 type RunningTurn = {
   sessionId?: string;
@@ -55,6 +55,8 @@ type RunningTurn = {
 };
 
 export default function App() {
+  const [startup, setStartup] = useState<'loading' | 'failed' | 'ready'>(desktop ? 'loading' : 'ready');
+  const startupRequest = useRef(0);
   const [config, setConfig] = useState<Config>(structuredClone(defaultConfig));
   const [restoreBusy, setRestoreBusy] = useState(false);
   const [settings, selectSettings] = useState<string | null>(null);
@@ -75,6 +77,10 @@ export default function App() {
   const showSidebar = sidebarOpen && !focusMode;
   const [quotingFile, setQuotingFile] = useState(false);
   const [findMode, setFindMode] = useState<FindMode | 'quote' | null>(null);
+  const [pausedSearch, setPausedSearch] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    if (findMode) setPausedSearch(null);
+  }, [findMode]);
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [updateInstalling, setUpdateInstalling] = useState(false);
   const shortcut = navigator.platform.toLowerCase().includes('mac') ? '⌘' : 'Ctrl';
@@ -140,6 +146,20 @@ export default function App() {
   const modelReadOnly = current?.modelReadOnly ?? chat.modelReadOnly;
   const configRevision = useRef(0);
   function commitConfig(next: Config) {
+    const previous = configRef.current;
+    configRef.current = next;
+    if (!previous.workspace && next.workspace) {
+      const source = draftKey(previous);
+      const destination = draftKey(next);
+      setConversations(state => {
+        const unbound = state.chats.get(source);
+        if (!unbound || (!unbound.input && !unbound.attachments.length && !unbound.command)) return state;
+        const chats = new Map(state.chats);
+        chats.delete(source);
+        chats.set(destination, { ...(chats.get(destination) ?? emptyConversation), pendingDraft: unbound });
+        return { ...state, chats };
+      });
+    }
     configRevision.current++;
     setConfig(next);
   }
@@ -152,7 +172,7 @@ export default function App() {
       notify,
       onConfig: commitConfig,
       openDefaults: () => setSettings('devices'),
-      openDraft: () => selectConversation(conversations.draft),
+      openDraft: () => selectConversation(''),
     });
   const connection = config.connections.find(
     c => c.id === (current?.connectionId || config.selectedConnectionId),
@@ -182,8 +202,14 @@ export default function App() {
   });
   const deviceName =
     deviceId === 'local' ? '本机' : config.devices.find(d => d.id === deviceId)?.name || '远端';
+  const project = projects?.find(p => p.workspace === workspace && p.deviceId === deviceId);
+  const differentProject = !!current && (config.workspace !== workspace || config.deviceId !== deviceId);
+  const newHere = useCallback(() => {
+    if (differentProject && project) void openProject(project);
+    else startNewChat();
+  }, [differentProject, project, openProject, startNewChat]);
   const workspaceName =
-    projects?.find(p => p.workspace === workspace && p.deviceId === deviceId)?.name || basename(workspace);
+    project?.name || basename(workspace);
 
   useLayoutEffect(() => {
     if (!settings) return applyAppearance(config.appearance);
@@ -193,20 +219,27 @@ export default function App() {
     if (!desktop) return;
     const revision = ++sessionListRevision.current;
     const initialConfig = configRevision.current;
+    const request = sessionsOnly ? null : ++startupRequest.current;
     try {
       const snapshot = await api<Snapshot>('snapshot');
+      if (request !== null && request !== startupRequest.current) return;
       if (revision === sessionListRevision.current) setSessions(snapshot.sessions);
       if (!sessionsOnly && initialConfig === configRevision.current) {
+        if (!snapshot.config || !Array.isArray(snapshot.config.connections)) throw new Error('配置数据不完整');
         setConfig(snapshot.config);
+        setStartup('ready');
         setProjects(snapshot.projects ?? null);
       }
     } catch (error) {
-      notify(error);
+      if (request !== null && request !== startupRequest.current) return;
+      if (startup !== 'ready') setStartup('failed');
+      else notify(error);
     }
   }
 
   useEffect(() => {
     void refresh();
+    return () => { startupRequest.current++; };
   }, []);
 
   useEffect(() => {
@@ -218,7 +251,7 @@ export default function App() {
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       if (
-        settings ||
+        startup !== 'ready' || settings ||
         projectDialog ||
         sessionDialog ||
         updateInstalling ||
@@ -244,7 +277,7 @@ export default function App() {
         setFindMode(key === 'k' ? 'messages' : 'code');
       } else if (key === 'n') {
         event.preventDefault();
-        startNewChat();
+        newHere();
       } else if (key === 'k') {
         event.preventDefault();
         setFindMode('titles');
@@ -259,7 +292,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [settings, projectDialog, sessionDialog, startNewChat, updateInstalling, showSidebar, focusMode, setSettings]);
+  }, [startup, settings, projectDialog, sessionDialog, newHere, updateInstalling, showSidebar, focusMode, setSettings]);
 
   const checkOperation = useCallback(
     (itemId: string, operationId: string) => {
@@ -325,8 +358,14 @@ export default function App() {
     [chatKey, current?.id, hasActiveWork, notify, updateConversation, invalidate],
   );
 
+  const attachmentEpoch = useRef(0);
+  useLayoutEffect(() => {
+    attachmentEpoch.current++;
+  }, [chatKey, chat.parked, chat.pendingDraft, running]);
+
   async function addImages(chosenFiles: File[]) {
-    if (!chosenFiles.length) return;
+    const epoch = attachmentEpoch.current;
+    if (!chosenFiles.length || chat.pendingDraft) return;
     if (
       attachments.length + chosenFiles.length > 2 ||
       attachments.reduce((n, f) => n + f.size, 0) + chosenFiles.reduce((n, f) => n + f.size, 0) >
@@ -351,6 +390,7 @@ export default function App() {
             }),
         ),
       );
+      if (epoch !== attachmentEpoch.current) return;
       if (!current && (workspace !== configRef.current.workspace || deviceId !== configRef.current.deviceId))
         return;
       updateConversation(chatKey, view => {
@@ -376,7 +416,7 @@ export default function App() {
 
   async function send() {
     if (
-      (!input.trim() && attachments.length === 0) ||
+      (workspace && modelId && !input.trim() && attachments.length === 0) ||
       running ||
       bindingBusyRef.current ||
       turns.current.has(chatKey)
@@ -387,15 +427,16 @@ export default function App() {
       return;
     }
     if (!workspace) {
-      notify('请先选择项目目录');
+      await openProject();
       return;
     }
     if (!connection || !modelId) {
       setSettings('models');
-      notify('请先选择推理服务中的模型');
+
       return;
     }
 
+    if (chat.pendingDraft || (!current && draftKey(configRef.current) !== chatKey)) return;
     const turn: RunningTurn = {
       sessionId: current?.id,
       started: false,
@@ -405,7 +446,7 @@ export default function App() {
     let submitted = false;
     let key = chatKey;
     turns.current.set(key, turn);
-    const nextDraft = current ? null : crypto.randomUUID();
+
     setConversations(state => {
       const previous = state.chats.get(chatKey) ?? emptyConversation;
       const view: Conversation = {
@@ -413,6 +454,7 @@ export default function App() {
         activities: previous.activities ?? emptyActivities,
         input: '',
         attachments: [],
+        recovery: undefined,
         running: true,
         status: '正在连接',
         unverifiedTool: false,
@@ -506,6 +548,8 @@ export default function App() {
         if (modelReadOnly && created.modelReadOnly !== true) {
           throw new Error('后端未确认只读模式，消息未发送。请更新应用。');
         }
+        if (created.workspace !== workspace || created.deviceId !== deviceId || created.connectionId !== connection.id)
+          throw new Error('会话目标已变化，消息未发送。请重新核对项目、设备和模型。');
         session =
           created.title === '新会话' && !turn.stopRequested
             ? { ...created, title: input.trim() ? Array.from(input).slice(0, 30).join('') : '图片消息' }
@@ -518,12 +562,12 @@ export default function App() {
         setConversations(state => {
           const chats = new Map(state.chats);
           const previous = chats.get(chatKey) ?? emptyConversation;
-          chats.delete(chatKey);
-          chats.set(saved.id, { ...previous, session: saved });
+          if (previous.parked) chats.set(chatKey, previous.parked);
+          else chats.delete(chatKey);
+          chats.set(saved.id, { ...previous, parked: undefined, session: saved });
           return {
             ...state,
-            draft: nextDraft && state.draft === chatKey ? nextDraft : state.draft,
-            selected: state.selected === chatKey ? saved.id : state.selected,
+            selected: !state.selected && draftKey(configRef.current) === chatKey ? saved.id : state.selected,
             chats,
           };
         });
@@ -553,7 +597,7 @@ export default function App() {
       );
       if (!turn.completed) pending.push({ type: 'turn_completed', status: 'completed' });
     } catch (error) {
-      if (!turn.stopRequested) notify(error);
+      if (!turn.stopRequested && !submitted) notify(error);
       if (!turn.completed) {
         if (!turn.stopRequested)
           pending.push({ type: 'error', message: error instanceof Error ? error.message : String(error) });
@@ -570,6 +614,7 @@ export default function App() {
         const chats = new Map(state.chats);
         chats.set(finishedKey, {
           ...previous,
+          recovery: submitted && previous.status === '执行失败' ? { input, attachments } : undefined,
           ...(!submitted && {
             input: previous.input ? [input, previous.input].filter(Boolean).join('\n') : input,
             attachments,
@@ -597,7 +642,7 @@ export default function App() {
     if (hasActiveWork()) return '请先停止运行中的任务或终端命令，再安装更新。';
     if (file && fileText !== file.text) return '请先保存正在编辑的文件，再安装更新。';
     const unfinished = [...conversations.chats.values()].find(
-      view => view.input || view.attachments.length || view.command,
+      view => view.input || view.attachments.length || view.command || view.pendingDraft || view.parked,
     );
     if (unfinished) {
       return `请先处理「${unfinished.session?.title || '新会话'}」中未提交的消息、图片或终端命令。`;
@@ -625,7 +670,9 @@ export default function App() {
   }
 
   const update = useAppUpdates(beginUpdateInstall, endUpdateInstall);
+  const [undo, setUndo] = useState<{ key: string; before: string; after: string } | null>(null);
   function setInput(input: string) {
+    setUndo(null);
     updateConversation(chatKey, view => ({ ...view, input }));
   }
 
@@ -637,6 +684,7 @@ export default function App() {
       right = input.slice(anchor);
     const quoted = left + (left && !left.endsWith('\n\n') ? '\n\n' : '') + snippet + '\n\n';
     setInput(quoted + right);
+    setUndo({ key: chatKey, before: input, after: quoted + right });
     requestAnimationFrame(() => {
       if (!editor || editor !== inputRef.current || editor.value !== quoted + right) return;
       editor.focus();
@@ -666,6 +714,24 @@ export default function App() {
     quoteSelection(text);
   }
 
+  useEffect(() => {
+    if (startup !== 'loading') return;
+    const timeout = setTimeout(() => {
+      startupRequest.current++;
+      setStartup('failed');
+    }, 15000);
+    return () => clearTimeout(timeout);
+  }, [startup]);
+
+  if (startup !== 'ready') {
+    return <main className="startup" role="status">
+      {startup === 'loading' ? <><Loader2 className="spin" />正在读取本机设置…</> :
+        <><TriangleAlert />无法读取本机设置，原配置已保留。
+          <button className="primary-button" onClick={() => { setStartup('loading'); void refresh(); }}>重新读取</button>
+        </>}
+    </main>;
+  }
+
   return (
     <div className="app-shell" data-focus={focusMode || undefined} data-mac={shortcut === '⌘' || undefined}>
       <Sidebar
@@ -680,7 +746,9 @@ export default function App() {
         shortcut={shortcut}
         busy={anyRunning || terminalBusy || projectBusy || restoreBusy}
         runningChats={runningChats}
-        onNewChat={startNewChat}
+        onNewChat={newHere}
+        newTarget={differentProject && !project ? basename(config.workspace) : workspaceName}
+        onDefault={differentProject && project ? startNewChat : undefined}
         onShortcuts={() => setShortcutsOpen(true)}
         onFind={() => setFindMode('titles')}
         onSelectWorkspace={() => void openProject()}
@@ -693,7 +761,7 @@ export default function App() {
       />
 
       <main
-        className="main-area"
+        className="main-area" data-collapsed={!panelOpen || undefined} data-terminal={terminalOpen && (!focusMode || terminalBusy || !!command) || undefined}
         inert={updateInstalling || !!settings || !!projectDialog || !!sessionDialog || undefined}
       >
         <header className="topbar" data-tauri-drag-region>
@@ -720,6 +788,13 @@ export default function App() {
             </div>
           )}
           <div className="topbar-actions">
+            {inspector.dirty && (!panelOpen || focusMode || inspector.panel !== 'files') &&
+              <button className="unsaved-link" title={file?.path} onClick={() => {
+                setFocusMode(false); setPanelOpen(true); inspector.setPanel('files');
+              }}>● 未保存</button>}
+            <span className="binding-note" title={deviceName + ' · ' + workspace + ' · 手动编辑和终端权限独立于模型只读设置'}>
+              {deviceName}{current && !modelReadOnly ? ' · 按工具授权' : ''}
+            </span>
             {(!current || modelReadOnly) && (
               <button
                 type="button"
@@ -797,16 +872,24 @@ export default function App() {
                       加载更早记录 · {history.start} 条
                     </button>
                   )}
-                  {activities.slice(history.start, history.end).map(item => (
-                    <ActivityCard
-                      item={item}
-                      onBookmark={toggleBookmark}
-                      onCheckOperation={checkOperation}
-                      onRestoreDeleted={restoreDeleted}
-                      restoreDisabled={anyRunning || terminalBusy || projectBusy || restoreBusy}
-                      key={item.id}
-                    />
-                  ))}
+                  {groupReads(activities.slice(history.start, history.end)).map(group => {
+                    const cards = group.map(item => (
+                        <ActivityCard
+                          item={item}
+                          onBookmark={toggleBookmark}
+                          onCheckOperation={checkOperation}
+                          onRestoreDeleted={restoreDeleted}
+                          restoreDisabled={anyRunning || terminalBusy || projectBusy || restoreBusy}
+                          key={item.id}
+                        />
+                    ));
+                    return group.length < 3 ? cards : (
+                      <details className="read-group" key={group[0].id}>
+                        <summary>已完成 {group.length} 次文件读取或检索 · 查看记录</summary>
+                        {cards}
+                      </details>
+                    );
+                  })}
                   {history.end !== undefined && (
                     <button
                       type="button"
@@ -821,14 +904,63 @@ export default function App() {
               )}
             </div>
 
+            {pausedSearch === chatKey && !findMode && <div className="draft-tools">
+              <button onClick={() => setFindMode('code')}>继续上次搜索</button>
+              <button onClick={() => setPausedSearch(null)}>清除搜索</button>
+            </div>}
+            {chat.pendingDraft && <div className="action-strip" role="status">
+              带入选择项目前的草稿到 {workspaceName}？
+              <button disabled={!!chat.parked && !!(input || attachments.length || command)} onClick={() => updateConversation(chatKey, view => {
+                const { pendingDraft, ...active } = view;
+                return { ...active, ...pendingDraft, parked: input || attachments.length || command ? active : active.parked };
+              })}>带入草稿</button>
+              <button onClick={() => updateConversation(chatKey, view => ({ ...view, pendingDraft: undefined }))}>放弃此前草稿</button>
+            </div>}
+            {current && !connection && !running && <div className="action-strip">
+              原模型连接已移除，历史会话保持原绑定。
+              {!differentProject && (input || attachments.length > 0) && (
+                <button onClick={() => {
+                  const destination = draftKey(configRef.current);
+                  const existing = conversations.chats.get(destination);
+                  if (existing && (existing.input || existing.attachments.length || existing.command || existing.pendingDraft)) {
+                    notify('当前项目已有草稿，请先处理后再复制。');
+                    return;
+                  }
+                  if (bindingBusyRef.current) return;
+                  selectConversation('', 0, { input, attachments, modelReadOnly });
+                }}>复制到本项目新会话</button>
+              )}
+              <button onClick={() => setSettings('models')}>检查模型连接</button>
+            </div>}
+            {chat.recovery && !running && <div className="action-strip" role="status">
+              发送中断，请先核对工具执行记录
+              <button disabled={!!input || !!attachments.length} onClick={() => updateConversation(chatKey, view => ({
+                ...view, ...view.recovery, recovery: undefined,
+              }))}>恢复为草稿</button>
+              <button onClick={() => setSettings('models')}>检查连接</button>
+            </div>}
+            {undo?.key === chatKey && input === undo.after && <div className="action-strip">
+              已插入内容 <button onClick={() => setInput(undo.before)}>撤销插入</button>
+            </div>}
+            {!current && workspace && !running && !chat.pendingDraft && (input || attachments.length || command || chat.parked) &&
+              <div className="draft-tools">
+                <button onClick={() => updateConversation(chatKey, view => {
+                  const { parked, ...active } = view;
+                  return { ...(parked ?? emptyConversation), parked: active.input || active.attachments.length || active.command ? active : undefined };
+                })}>{chat.parked ? '切回另一份草稿' : '保留草稿并另起空白'}</button>
+              </div>}
             <Composer
+              nextAction={!desktop ? '' : !workspace ? '选择项目' : !modelId ? '配置模型' : ''}
+              hasFile={!!file}
+              key={chatKey}
+              pendingDraft={!!chat.pendingDraft}
               inputRef={inputRef}
               input={input}
               attachments={attachments}
               workspace={workspace}
               running={running}
               terminalBusy={terminalBusy}
-              projectBusy={projectBusy || restoreBusy}
+              projectBusy={projectBusy || restoreBusy || !!chat.pendingDraft}
               status={status}
               queueSince={queueSince}
               chatAtBottom={history.atBottom}
@@ -848,12 +980,14 @@ export default function App() {
             />
           </section>
 
-          {panelOpen && (
+          {(panelOpen || file || inspector.diff.data) && (
             <InspectorPanel
+              key={JSON.stringify([workspace, deviceId])}
               chatKey={chatKey}
               inspector={inspector}
               deviceName={deviceName}
               workspaceName={workspaceName}
+              running={running}
               checkpoint={chat.checkpoint}
               activities={activities}
               onJump={item => history.jump(activities, item)}
@@ -865,7 +999,7 @@ export default function App() {
           )}
         </div>
 
-        {terminalOpen && (
+        {terminalOpen && (!focusMode || terminalBusy || !!command) && (
           <TerminalPanel
             key={chatKey}
             terminal={terminal}
@@ -889,7 +1023,7 @@ export default function App() {
             deviceName,
             connection,
             modelId,
-            terminalOpen,
+            terminalOpen: terminalOpen && (!focusMode || terminalBusy || !!command),
             usage,
             metrics,
             queueSince,
@@ -898,7 +1032,12 @@ export default function App() {
             compaction,
           }}
           missingConnection={!!current && !connection}
-          onToggleTerminal={() => setTerminalOpen(prev => !prev)}
+          onToggleTerminal={() => {
+            if (focusMode && !terminalBusy && !command) {
+              setFocusMode(false);
+              setTerminalOpen(true);
+            } else setTerminalOpen(prev => !prev);
+          }}
           onSettings={setSettings}
           update={
             desktop && !settings && !projectDialog && !sessionDialog && !findMode && !quotingFile
@@ -927,10 +1066,14 @@ export default function App() {
           }}
         />
       )}
-      {findMode && (
+      {(findMode || pausedSearch === chatKey) && (
         <FindDialog
+          suspended={!findMode}
           key={JSON.stringify([workspace, deviceId])}
-          initialMode={findMode === 'quote' ? 'messages' : findMode}
+          unsaved={inspector.dirty ? file?.path : undefined}
+          onSaveFile={inspector.saveFile}
+          onEdit={() => { setPausedSearch(chatKey); setFindMode(null); setFocusMode(false); setPanelOpen(true); inspector.setPanel('files'); }}
+          initialMode={findMode === 'quote' ? 'messages' : findMode ?? 'code'}
           onQuote={
             findMode === 'quote'
               ? text => {

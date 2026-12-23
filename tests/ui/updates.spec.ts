@@ -204,6 +204,7 @@ test('install from settings waits for unsaved settings without redownloading', a
   await expect(page.getByRole('region', { name: '应用更新', exact: true })).toBeHidden();
   expect(await calls(page)).toEqual(['plugin:updater|check', 'plugin:updater|download']);
   await settings.getByRole('button', { name: '取消', exact: true }).click();
+  await settings.getByRole('button', { name: '放弃修改', exact: true }).click();
   const panel = page.getByRole('region', { name: '应用更新' });
   await panel.getByRole('button', { name: '安装并重启' }).click();
   await expect

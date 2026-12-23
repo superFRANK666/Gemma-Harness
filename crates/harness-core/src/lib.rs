@@ -69,6 +69,32 @@ pub struct Harness {
     desktop_owners: Mutex<HashMap<String, String>>,
     desktop_leases: AsyncMutex<HashMap<String, (RemoteClient, CancellationToken)>>,
 }
+// JSON.stringify drops the decimal point on integral floats such as temperature 1.0.
+fn same_setting(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) if x.is_f64() != y.is_f64() => x
+            .as_f64()
+            .is_some_and(|v| v.abs() <= 9_007_199_254_740_991.0 && Some(v) == y.as_f64()),
+        (Value::Array(x), Value::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(p, q)| same_setting(p, q))
+        }
+        (Value::Object(x), Value::Object(y)) => {
+            x.len() == y.len()
+                && x.iter()
+                    .all(|(k, v)| y.get(k).is_some_and(|w| same_setting(v, w)))
+        }
+        _ => a == b,
+    }
+}
+
+#[test]
+fn settings_round_trip_webview_numbers() {
+    let old = json!([{"temperature":1.0}]);
+    assert!(same_setting(&old, &json!([{"temperature":1}])));
+    assert!(!same_setting(&old, &json!([{"temperature":0.9}])));
+    assert!(!same_setting(&old, &json!([{"other":1}])));
+}
+
 impl Harness {
     pub fn open(dir: PathBuf) -> Result<Arc<Self>> {
         std::fs::create_dir_all(&dir)?;
@@ -603,6 +629,24 @@ impl Harness {
                 if !cfg.is_object() {
                     bail!("设置必须为对象")
                 }
+                let old = self.config();
+                // Compare user-editable fields under the binding lock, before writing credentials.
+                if let Some(expected) = request.get("expectedConfig") {
+                    for key in [
+                        "workspace",
+                        "deviceId",
+                        "connections",
+                        "selectedConnectionId",
+                        "appearance",
+                        "toolPermissions",
+                        "mcpServers",
+                        "engineConfig",
+                    ] {
+                        if !same_setting(&expected[key], &old[key]) {
+                            bail!("设置已在其他操作中更新，请重新打开设置核对后再保存")
+                        }
+                    }
+                }
                 let mut credential_changes = Vec::new();
                 if let Some(connections) = cfg["connections"].as_array_mut() {
                     for c in connections {
@@ -617,7 +661,6 @@ impl Harness {
                         }
                     }
                 }
-                let old = self.config();
                 cfg.as_object_mut().unwrap().remove("projects");
                 cfg["appearance"] = projects::normalize_appearance(
                     cfg.get("appearance").unwrap_or(&old["appearance"]),

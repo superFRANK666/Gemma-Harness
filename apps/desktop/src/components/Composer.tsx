@@ -53,6 +53,7 @@ export default function Composer({
   workspace,
   running,
   terminalBusy,
+  pendingDraft,
   projectBusy,
   modelReadOnly,
   status,
@@ -62,7 +63,7 @@ export default function Composer({
   onAddImages,
   onRemoveAttachment,
   onContext,
-  onSend,
+  nextAction, hasFile, onSend,
   onStop,
   onJumpLatest,
 }: {
@@ -72,6 +73,7 @@ export default function Composer({
   workspace: string;
   running: boolean;
   terminalBusy: boolean;
+  pendingDraft: boolean;
   projectBusy: boolean;
   modelReadOnly: boolean;
   status: string;
@@ -81,6 +83,8 @@ export default function Composer({
   onAddImages: (files: File[]) => Promise<void>;
   onRemoveAttachment: (index: number) => void;
   onContext: (kind: 'file' | 'selection' | 'quote') => void;
+  nextAction: string;
+  hasFile: boolean;
   onSend: () => Promise<void>;
   onStop: () => Promise<void>;
   onJumpLatest: () => void;
@@ -164,6 +168,7 @@ export default function Composer({
         >
           {dragging && <div className="drop-hint"><ImageUp size={22} />松开以添加图片</div>}
           <textarea
+            readOnly={pendingDraft}
             ref={inputRef}
             aria-label="消息"
             title="Enter 发送，Shift + Enter 换行"
@@ -235,7 +240,7 @@ export default function Composer({
                         onClick={() => choose(id)}
                       >
                         <Icon size={17} />
-                        <span>{label}<small>{needsProject ? '请先打开项目' : hint}</small></span>
+                        <span>{label}<small>{needsProject ? '请先打开项目' : id === 'selection' && !hasFile ? '先打开文件并选中代码' : hint}</small></span>
                       </button>
                     );
                   })}
@@ -282,13 +287,13 @@ export default function Composer({
               ) : (
                 <button
                   type="button"
-                  className="send-button"
-                  aria-label="发送"
-                  title="发送消息 (Enter)"
-                  disabled={(!input.trim() && attachments.length === 0) || terminalBusy || projectBusy}
+                  className={'send-button' + (nextAction ? ' setup-action' : '')}
+                  aria-label={nextAction ? '下一步 · ' + nextAction : '发送'}
+                  title={nextAction || "发送消息 (Enter)"}
+                  disabled={(!nextAction && !input.trim() && attachments.length === 0) || terminalBusy || projectBusy}
                   onClick={() => void onSend()}
                 >
-                  <ArrowUp size={19} />
+                  {nextAction || <ArrowUp size={19} />}
                 </button>
               )}
             </div>

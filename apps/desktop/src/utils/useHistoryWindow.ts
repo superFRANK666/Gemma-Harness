@@ -76,6 +76,8 @@ export function useHistoryWindow(activities: Activity[], chatKey: string) {
       } else {
         const item = output.querySelector<HTMLElement>(`[data-activity-id="${CSS.escape(target)}"]`);
         if (item) {
+          const group = item.closest<HTMLDetailsElement>('details.read-group');
+          if (group) group.open = true;
           if (item instanceof HTMLDetailsElement) item.open = true;
           const focus = item instanceof HTMLDetailsElement ? item.querySelector('summary') ?? item : item;
           // A native dialog can restore its opener after React commits. Let

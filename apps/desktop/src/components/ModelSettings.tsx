@@ -37,6 +37,7 @@ interface Props extends SettingsPage {
   closedRef: RefObject<boolean>;
   diagnosisOperationRef: RefObject<string | null>;
   acceptSaved: (saved: Config) => void;
+  saveModel: () => Promise<Config>;
   saveConfiguration: () => Promise<Config>;
 }
 export default function ModelSettings({
@@ -47,7 +48,7 @@ export default function ModelSettings({
   closedRef,
   diagnosisOperationRef,
   acceptSaved,
-  saveConfiguration,
+  saveModel, saveConfiguration,
   draft,
   setDraft,
   busy,
@@ -110,6 +111,8 @@ export default function ModelSettings({
         ? old
         : {
             ...old,
+            selectedConnectionId: old.connections.find(c => c.id === old.selectedConnectionId)?.model
+              ? old.selectedConnectionId : managedConnectionId,
             connections: [
               ...old.connections,
               {
@@ -130,9 +133,13 @@ export default function ModelSettings({
   }
 
   function addService() {
+    const pending = draft.connections.find(c => c.name === '新服务' && !c.model.trim());
+    if (pending) return selectConnection(pending.id);
     const id = crypto.randomUUID();
     setDraft(old => ({
       ...old,
+      selectedConnectionId: old.connections.find(c => c.id === old.selectedConnectionId)?.model
+        ? old.selectedConnectionId : id,
       connections: [
         ...old.connections,
         {
@@ -241,7 +248,7 @@ export default function ModelSettings({
       {' '}
       <fieldset className="model-configuration" disabled={!!busy}>
         <p className="settings-intro">
-          选择要编辑的连接。默认模型用于新会话，修改连接参数会影响使用它的所有会话。
+          默认模型用于新会话。修改已有连接会影响使用它的所有会话。
         </p>
 
         <div className="model-source-actions">
@@ -379,20 +386,6 @@ export default function ModelSettings({
                 </label>
               </div>
 
-              <label className="field">
-                API 密钥 <span className="optional">可选</span>
-                <div className="input-icon">
-                  <KeyRound size={15} />
-                  <input
-                    type="password"
-                    autoComplete="off"
-                    placeholder="留空则保留已保存的密钥"
-                    value={connection.apiKey || ''}
-                    onChange={e => updateConnection({ apiKey: e.target.value })}
-                  />
-                </div>
-              </label>
-
               <div className="field-row model-row">
                 <label>
                   模型 ID
@@ -431,6 +424,20 @@ export default function ModelSettings({
                   ))}
                 </div>
               )}
+              <label className="field">
+                API 密钥 <span className="optional">可选</span>
+                <div className="input-icon">
+                  <KeyRound size={15} />
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    placeholder="留空则保留已保存的密钥"
+                    value={connection.apiKey || ''}
+                    onChange={e => updateConnection({ apiKey: e.target.value })}
+                  />
+                </div>
+              </label>
+
             </>
           )}
         </div>
@@ -461,10 +468,11 @@ export default function ModelSettings({
           <button
             type="button"
             className="secondary-button"
+            title="仅保存当前连接。诊断将测试工具和图片能力。"
             disabled={!!busy || !connection.model?.trim() || (managed && engineStatus?.ready !== true)}
             onClick={() =>
               void task('diagnose', async () => {
-                const saved = await saveConfiguration();
+                const saved = await saveModel();
                 if (closedRef.current) return;
                 const savedConnection = saved.connections.find(c => c.id === connection.id);
                 if (!savedConnection) throw new Error('保存后的模型连接不存在');

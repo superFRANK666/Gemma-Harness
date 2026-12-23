@@ -235,7 +235,16 @@ test('code search opens the exact CRLF line, quotes into an existing draft and r
   await query.fill('入口');
   await query.press('Enter');
   await page.locator('.find-row').click();
-  await expect(page.getByRole('alert')).toContainText('请先保存文件');
+  await expect(page.getByRole('alert')).toContainText('有未保存的修改');
+  await page.getByRole('button', { name: '取消跳转' }).click();
+  await expect(query).toHaveValue('入口');
+  await page.locator('.find-row').click();
+  await page.getByRole('button', { name: '返回编辑' }).click();
+  await expect(editor).toHaveValue('未保存的修改');
+  await page.getByRole('button', { name: '继续上次搜索' }).click();
+  await expect(query).toHaveValue('入口');
+  await expect(page.locator('.find-row')).toHaveCount(1);
+  await page.keyboard.press('Escape');
   await expect(editor).toHaveValue('未保存的修改');
   expect((await requests(page)).filter(r => r.name === 'file_read')).toHaveLength(1);
   expect((await ipcCalls(page)).some(c => c.cmd === 'stream_turn')).toBeFalsy();

@@ -14,6 +14,9 @@ export type SessionAction = 'rename' | 'delete';
 export type WorkBinding = Pick<Config, 'workspace' | 'deviceId'>;
 export const sameProject = (a: WorkBinding, b: WorkBinding) =>
   a.workspace === b.workspace && a.deviceId === b.deviceId;
+export const draftKey = ({ workspace, deviceId }: WorkBinding) =>
+  JSON.stringify(['draft', deviceId, workspace]);
+
 export interface Navigation {
   bindingBusyRef: RefObject<boolean>;
   hasActiveWork: () => boolean;
@@ -36,10 +39,9 @@ export function useSessions({
     action: SessionAction;
   } | null>(null);
   const [conversations, setConversations] = useState(() => {
-    const draft: string = crypto.randomUUID();
-    return { selected: draft, draft, chats: new Map<string, Conversation>() };
+    return { selected: '', chats: new Map<string, Conversation>() };
   });
-  const chatKey = conversations.selected;
+  const chatKey = conversations.selected || draftKey(configRef.current);
   const chat = conversations.chats.get(chatKey) ?? emptyConversation;
 
   const current = chat.session;
@@ -62,7 +64,7 @@ export function useSessions({
   const updateConversation = useCallback((key: string, update: (view: Conversation) => Conversation) => {
     setConversations(state => {
       const stored = state.chats.get(key);
-      if (!stored && key !== state.selected && key !== state.draft) return state;
+      if (!stored && key !== (state.selected || draftKey(configRef.current))) return state;
       const previous = stored ?? emptyConversation;
       const next = update(previous);
       if (previous === next) return state;
@@ -76,7 +78,7 @@ export function useSessions({
       latest(activityCount);
       setConversations(state => {
         const chats = new Map(state.chats);
-        if (state.selected !== key && state.selected !== state.draft) {
+        if (state.selected && state.selected !== key) {
           releaseConversationHistory(chats, state.selected);
         }
         if (restored) chats.set(key, { ...(chats.get(key) ?? emptyConversation), ...restored });
@@ -97,9 +99,9 @@ export function useSessions({
       notify('请先保存编辑内容，再新建会话');
       return;
     }
-    selectConversation(conversations.draft);
-    inputRef.current?.focus();
-  }, [conversations.draft, notify, selectConversation]);
+    selectConversation('');
+    requestAnimationFrame(() => inputRef.current?.focus());
+  }, [notify, selectConversation]);
 
   const toggleBookmark = useCallback(
     async (item: Activity) => {

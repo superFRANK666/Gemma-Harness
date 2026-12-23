@@ -108,3 +108,100 @@ test('failed removal stays visible with its binding intact and can be retried', 
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator('.workspace-path')).toHaveCount(0);
 });
+
+test('draft messages, images, permissions and terminal input stay with their execution binding', async ({ page }) => {
+  await setup(page);
+  const msg = page.getByLabel('消息', { exact: true });
+  const cmd = page.getByLabel('终端命令', { exact: true });
+  const mode = page.getByRole('button', { name: '模型只读', exact: true });
+  const select = async (name: string) => page.locator('.project-item').filter({ hasText: name }).click();
+  await msg.fill('only A');
+  await mode.click();
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'only-a.png', mimeType: 'image/png',
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aZKsAAAAASUVORK5CYII=', 'base64'),
+  });
+  await expect(page.locator('.attachment-chip')).toBeVisible();
+  await page.getByRole('button', { name: '终端', exact: true }).click();
+  await cmd.fill('git status');
+  for (const name of ['项目 B', '远端 A']) {
+    await select(name);
+    await expect(msg).toHaveValue('');
+    await expect(cmd).toHaveValue('');
+    await expect(mode).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('.attachment-chip')).toHaveCount(0);
+    await msg.fill(name);
+  }
+  await select('项目 A');
+  await expect(msg).toHaveValue('only A');
+  await expect(cmd).toHaveValue('git status');
+  await expect(mode).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.attachment-chip')).toContainText('only-a.png');
+  await select('项目 B');
+  await expect(msg).toHaveValue('项目 B');
+  await page.getByRole('button', {name:'发送', exact:true}).click();
+  await expect(page.locator('.message.user')).toContainText('项目 B');
+  expect(JSON.stringify((await ipcCalls(page)).filter(c=>c.cmd==='stream_turn'))).not.toContain('data:image');
+});
+
+test('startup failure and retry cannot expose a writable placeholder configuration', async ({ page }) => {
+  const config = structuredClone(baseConfig);
+  config.workspace = a;
+  config.connections[0].model = 'PREVIOUS_MODEL';
+  await installDesktopFixture(page, { config });
+  await page.addInitScript(() => {
+    const w = window as any;
+    const original = w.__TAURI_INTERNALS__.invoke;
+    let failed = false;
+    const delay = new Promise<void>(resolve => { w.finishLoad = () => { failed = true; resolve(); }; });
+    w.__TAURI_INTERNALS__.invoke = async (cmd: string, args: any) => {
+      if (args?.request?.action === 'snapshot' && !failed) {
+        await delay;
+        throw new Error('offline');
+      }
+      return original(cmd, args);
+    };
+  });
+  await page.goto('/');
+  await expect(page.getByText('正在读取本机设置…')).toBeVisible();
+  await page.keyboard.press('Control+,');
+  await expect(page.locator('.settings-modal')).toHaveCount(0);
+  await page.evaluate(() => (window as any).finishLoad());
+  await page.getByRole('button', {name:'重新读取'}).click();
+  await page.locator('.settings-nav').click();
+  await expect(page.getByLabel('模型 ID',{exact:true})).toHaveValue('PREVIOUS_MODEL');
+  expect((await ipcCalls(page)).some(c => (c.args.request as any)?.action==='save_settings')).toBe(false);
+});
+
+test('parking a draft and recovering a failed turn never redispatch a request', async ({ page }) => {
+  await setup(page);
+  const msg = page.getByRole('textbox', { name: '消息', exact: true });
+  await msg.fill('first');
+  await page.getByRole('button', { name: '保留草稿并另起空白' }).click();
+  await expect(msg).toHaveValue('');
+  await msg.fill('second');
+  await page.getByRole('button', { name: '切回另一份草稿' }).click();
+  await expect(msg).toHaveValue('first');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await page.getByRole('button', { name: '恢复为草稿' }).click();
+  await expect(msg).toHaveValue('first');
+  await page.getByRole('button', { name: '新会话', exact: true }).click();
+  await expect(msg).toHaveValue('second');
+  expect((await ipcCalls(page)).filter(c => c.cmd === 'stream_turn')).toHaveLength(1);
+});
+
+test('initial model setup checks discovery and returns to the original draft without sending', async ({ page }) => {
+  await installDesktopFixture(page, { config: { ...baseConfig, workspace: a } });
+  await page.goto('/');
+  const msg = page.getByRole('textbox', { name: '消息', exact: true });
+  await msg.fill('keep this');
+  await page.getByRole('button', { name: '下一步 · 配置模型' }).click();
+  await page.getByLabel('模型 ID', { exact: true }).fill('gemma-heretic-i1');
+  await page.getByRole('button', { name: '验证并用于新会话' }).click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(msg).toHaveValue('keep this');
+  await expect(page.getByRole('button', { name: '发送', exact: true })).toBeEnabled();
+  const calls = await ipcCalls(page);
+  expect(calls.some(c => c.cmd === 'stream_turn')).toBeFalsy();
+  expect(calls.filter(c => (c.args.request as any)?.action === 'save_settings')).toHaveLength(1);
+});

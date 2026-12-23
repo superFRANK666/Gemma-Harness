@@ -29,7 +29,8 @@ export function useInspector({
   const scope = JSON.stringify([deviceId, workspace]);
   const [panel, setPanel] = useState<Panel>('files');
   const [preference, setPanelOpen] = useState<boolean | null>(null);
-  const panelOpen = preference ?? (!!workspace && window.innerWidth >= 1180);
+  const [roomy, setRoomy] = useState(() => window.innerWidth >= 1180);
+  const panelOpen = preference ?? (!!workspace && roomy);
   const [file, setFile] = useState<OpenFileState | null>(null);
   const [fileText, setFileText] = useState('');
   const editorRef = useRef<HTMLTextAreaElement>(null);
@@ -55,12 +56,11 @@ export function useInspector({
     setPanel('files');
   }, [scope]);
   useEffect(() => {
-    const narrow = window.matchMedia('(max-width: 1179px)');
-    const collapse = () => {
-      if (narrow.matches) setPanelOpen(false);
-    };
-    narrow.addEventListener('change', collapse);
-    return () => narrow.removeEventListener('change', collapse);
+    function resize() {
+      setRoomy(old => window.innerWidth >= (old ? 1180 : 1220));
+    }
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
   }, []);
   const loadDiff = useCallback(
     () => diff.load(() => api('execute_tool', { sessionId, name: 'git_diff', args: {} })),
@@ -138,6 +138,7 @@ export function useInspector({
       // Advance only the saved baseline. The user may have continued typing.
       setFile({ ...file, text: fileText, hash: result.sha256, match: undefined });
       notify('文件已保存', 'success');
+      return true;
     } catch (error) {
       if (revision === editorRevision.current) {
         const message = error instanceof Error ? error.message : String(error);

@@ -77,9 +77,9 @@ export function locateMatch(
   text: string,
   { line, query }: { line: number; query: string },
 ): Selection | undefined {
-  if (!query) return;
   const offset = lineStart(text, line);
   if (offset === undefined) return;
+  if (!query) return { start: offset, end: offset };
   const newline = text.indexOf('\n', offset);
   const found = text.slice(offset, newline < 0 ? text.length : newline).indexOf(query);
   if (found < 0) return;
